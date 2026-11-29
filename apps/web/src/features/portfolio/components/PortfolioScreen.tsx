@@ -16,8 +16,8 @@ import { openApiEventStream } from '@/lib/api/realtime';
 
 import { usePositions } from '../usePositions';
 
-import { PositionActionPanel } from './PositionActionPanel';
 import { LaunchpadSharePortfolio } from './LaunchpadSharePortfolio';
+import { PositionActionPanel } from './PositionActionPanel';
 
 const cell = 'border-t border-line py-3 pr-4 align-middle last:pr-0';
 const shapeLabel = ['Spot', 'Curve', 'Bid-Ask', 'Custom'] as const;

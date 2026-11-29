@@ -1,6 +1,6 @@
+import { loadWebEnvironment } from '@fomeora/env';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { loadWebEnvironment } from '@fomeora/env';
 
 import { LaunchpadSurface } from '@/features/launch/components/LaunchpadSurface';
 import { getLaunchpad } from '@/lib/api/server';

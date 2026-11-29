@@ -8,9 +8,9 @@ import {
   type ApiPositionActionPreparation,
   type ApiTailPendingRewards,
 } from '@fomeora/types';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { formatUnits } from 'viem';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/Button';
 import { TxButton } from '@/features/pool/components/TxButton';

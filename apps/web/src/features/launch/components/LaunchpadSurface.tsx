@@ -19,8 +19,8 @@ import { openApiEventStream } from '@/lib/api/realtime';
 import { useApiResource } from '@/lib/api/useApiResource';
 
 import { LaunchCard } from './LaunchCard';
-import { LaunchTokenForm } from './LaunchTokenForm';
 import { LaunchpadShares } from './LaunchpadShares';
+import { LaunchTokenForm } from './LaunchTokenForm';
 import { ReputationBadge } from './ReputationBadge';
 
 export function LaunchpadSurface({ initial }: { initial: ApiLaunchpadDetail }) {

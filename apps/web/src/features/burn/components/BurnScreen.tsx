@@ -3,12 +3,12 @@
 import { ApiFemBurnPreparationSchema, ApiFemBurnSchema } from '@fomeora/types';
 import { formatUnits } from 'viem';
 
-import { useApiResource } from '@/lib/api/useApiResource';
-import { browserApiRequest } from '@/lib/api/client';
 import { TxButton } from '@/features/pool/components/TxButton';
 import { sendPreparedTransaction, waitForWalletReceipt } from '@/features/wallet/adapter';
 import { useWallet } from '@/features/wallet/store';
 import { TransactionExecutionError } from '@/features/wallet/transactionError';
+import { browserApiRequest } from '@/lib/api/client';
+import { useApiResource } from '@/lib/api/useApiResource';
 
 const compact = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
 const amount = (raw: string, decimals: number) =>
