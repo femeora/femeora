@@ -21,7 +21,7 @@ import {
 } from '../model/callout';
 import { useCallouts } from '../store';
 
-import { ClaimTailRewardsButton } from './ClaimTailRewardsButton';
+import { ClaimTailRewardsButton, TailPendingRewardLabel } from './ClaimTailRewardsButton';
 
 const STATUS = {
   'in-range': { label: 'In range', tone: 'up' },
@@ -40,6 +40,7 @@ function IntegritySignals({ callout }: { callout: Callout }) {
     <>
       {callout.isDevOrTopHolder ? <Chip tone="down">Dev / top holder</Chip> : null}
       {callout.isFreshWallet ? <Chip tone="down">Fresh wallet</Chip> : null}
+      {callout.selfTailDetected ? <Chip tone="down">Self-tail detected</Chip> : null}
       {callout.isDevOrTopHolder === null || callout.isFreshWallet === null ? (
         <Chip>Integrity data incomplete</Chip>
       ) : null}
@@ -138,10 +139,15 @@ export function CalloutCard({ callout, preview = false }: CalloutCardProps) {
                 {callout.rewards.length === 0
                   ? '0'
                   : callout.rewards
-                      .map(reward => `${reward.amount.toLocaleString(undefined, { maximumSignificantDigits: 6 })} ${reward.symbol}`)
+                      .map(
+                        reward =>
+                          `${reward.amount.toLocaleString(undefined, { maximumSignificantDigits: 6 })} ${reward.symbol}`
+                      )
                       .join(' + ')}{' '}
                 · historical
               </span>
+              <span aria-hidden="true">·</span>
+              <TailPendingRewardLabel callout={callout} />
             </>
           ) : null}
           <span aria-hidden="true">·</span>

@@ -152,6 +152,31 @@ contract LaunchFlowTest {
         graduator.setLaunchFactory(address(launchFactory));
     }
 
+    function testProtocolRecipientUpdateOnlyAffectsFutureLaunches() public {
+        uint256 launchpadId = _createLaunchpad(LaunchTypes.ProtectionConfig(false, false, 1_000_000, 1_000_000, 0));
+        (,, address firstCurve) = launchFactory.launchToken(
+            launchpadId, "First Token", "FIRST", "data:application/json;base64,e30=", 1_000_000_000 ether, 0, ""
+        );
+        address nextRecipient = address(0xB0B);
+        launchFactory.setProtocolFeeRecipient(nextRecipient);
+        (,, address secondCurve) = launchFactory.launchToken(
+            launchpadId, "Second Token", "SECOND", "data:application/json;base64,e30=", 1_000_000_000 ether, 0, ""
+        );
+        require(BondingCurveLaunch(firstCurve).protocolFeeRecipient() == PROTOCOL_RECIPIENT, "old curve changed");
+        require(BondingCurveLaunch(secondCurve).protocolFeeRecipient() == nextRecipient, "new curve not routed");
+    }
+
+    function testProtocolRecipientRejectsUnauthorizedAndZeroAddress() public {
+        vm.startPrank(address(0xBAD));
+        (bool unauthorized,) =
+            address(launchFactory).call(abi.encodeCall(LaunchFactory.setProtocolFeeRecipient, (address(0xB0B))));
+        vm.stopPrank();
+        require(!unauthorized, "unauthorized update");
+        (bool zeroAddress,) =
+            address(launchFactory).call(abi.encodeCall(LaunchFactory.setProtocolFeeRecipient, (address(0))));
+        require(!zeroAddress, "zero recipient");
+    }
+
     function testLaunchAutoGraduatesLocksLiquidityAndSplitsLpFees() public {
         uint256 launchpadId = _createLaunchpad(LaunchTypes.ProtectionConfig(false, false, 1_000_000, 1_000_000, 0));
 

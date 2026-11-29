@@ -12,7 +12,7 @@ import {
 } from '@fomeora/types';
 import type { UTCTimestamp } from 'lightweight-charts';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatUnits } from 'viem';
 
 import { friendlyErrorMessage } from '@/components/feedback/friendlyError';
@@ -96,9 +96,8 @@ export function CurveTerminal({
   const tokenInventory = formatUnits(BigInt(launch.tokenInventoryRaw), 18);
   const thresholdRaw = BigInt(launch.launchpad.graduationThresholdRaw);
   const reserveRaw = BigInt(launch.quoteReserveRaw);
-  const progress = thresholdRaw === 0n
-    ? 0
-    : Math.min(100, (Number(reserveRaw) / Number(thresholdRaw)) * 100);
+  const progress =
+    thresholdRaw === 0n ? 0 : Math.min(100, (Number(reserveRaw) / Number(thresholdRaw)) * 100);
   const progressLabel = formatProgress(progress);
 
   useEffect(
@@ -277,8 +276,14 @@ export function CurveTerminal({
           </div>
         </div>
         <dl className="grid grid-cols-3 gap-x-6 gap-y-3 sm:grid-cols-6">
-          <HeaderMetric label="MCap" value={marketCap === null ? '—' : formatCompact(marketCap, quoteSymbol)} />
-          <HeaderMetric label="Price" value={latestPrice === null ? '—' : formatPrice(latestPrice, quoteSymbol)} />
+          <HeaderMetric
+            label="MCap"
+            value={marketCap === null ? '—' : formatCompact(marketCap, quoteSymbol)}
+          />
+          <HeaderMetric
+            label="Price"
+            value={latestPrice === null ? '—' : formatPrice(latestPrice, quoteSymbol)}
+          />
           <HeaderMetric label="Progress" value={progressLabel} />
           <HeaderMetric label="Reserve" value={`${quoteReserve} ${quoteSymbol}`} />
           <HeaderMetric label="Trades" value={String(launch.trades.length)} />
@@ -292,273 +297,296 @@ export function CurveTerminal({
 
       <div className="grid gap-3 sm:grid-cols-2">
         <section className="glass flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[2px] p-3">
-          <StripCell label="Quote reserve">{quoteReserve} {quoteSymbol}</StripCell>
-          <StripCell label="Threshold">{graduationThreshold} {quoteSymbol}</StripCell>
-          <StripCell label="Inventory">{tokenInventory} {launch.symbol}</StripCell>
+          <StripCell label="Quote reserve">
+            {quoteReserve} {quoteSymbol}
+          </StripCell>
+          <StripCell label="Threshold">
+            {graduationThreshold} {quoteSymbol}
+          </StripCell>
+          <StripCell label="Inventory">
+            {tokenInventory} {launch.symbol}
+          </StripCell>
         </section>
         <section className="glass flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[2px] p-3">
-          <StripCell label="Creator">{launch.creator.slice(0, 8)}…{launch.creator.slice(-4)}</StripCell>
+          <StripCell label="Creator">
+            {launch.creator.slice(0, 8)}…{launch.creator.slice(-4)}
+          </StripCell>
           <StripCell label="Dev holds">{(launch.devHoldingsPips / 10_000).toFixed(2)}%</StripCell>
-          <StripCell label="Protection">{launch.launchpad.protectionEnabled ? 'On' : 'Off'}</StripCell>
-          <StripCell label="X identity">{launch.launchpad.xRequired ? 'Required' : 'Optional'}</StripCell>
+          <StripCell label="Protection">
+            {launch.launchpad.protectionEnabled ? 'On' : 'Off'}
+          </StripCell>
+          <StripCell label="X identity">
+            {launch.launchpad.xRequired ? 'Required' : 'Optional'}
+          </StripCell>
         </section>
       </div>
 
       <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_380px] xl:grid-rows-[auto_1fr]">
-      <section className="glass min-w-0 overflow-hidden rounded-[2px] p-4 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-5">
-          <div>
-            <p className="t-label text-signal">Dynamic bonding curve</p>
-            <h2 className="mt-2 text-2xl font-medium">{launch.symbol} graduation</h2>
-            <p className="mt-2 text-muted">
-              Curve trades settle on-chain. The threshold-crossing buy automatically moves the
-              remaining reserves into permanently locked DAMM liquidity.
-            </p>
-          </div>
-          <span
-            className={`t-label border px-3 py-2 ${graduated ? 'border-up/40 text-up' : 'border-signal/40 text-signal'}`}
-          >
-            {graduated ? 'Graduated' : 'Curve active'}
-          </span>
-        </div>
-        <div className="mt-8">
-          <div
-            className="graduation-progress"
-            role="progressbar"
-            aria-label={`${launch.symbol} graduation progress`}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Number(progress.toFixed(2))}
-          >
-            <div
-              className="graduation-progress__fill"
-              style={{ width: `${progress > 0 ? Math.max(progress, 0.35) : 0}%` }}
-            >
-              <span className="graduation-progress__shimmer" aria-hidden="true" />
-              {progress > 0 ? (
-                <span className="graduation-progress__marker" aria-hidden="true" />
-              ) : null}
-            </div>
-          </div>
-          <div className="t-label mt-3 flex flex-wrap justify-between gap-2 text-muted">
-            <span>
-              <span className="text-fg">{progressLabel}</span> toward {graduationThreshold}{' '}
-              {quoteSymbol} graduation
-            </span>
-            <span>
-              {quoteReserve} / {graduationThreshold} {quoteSymbol}
-            </span>
-          </div>
-        </div>
-        <dl className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Metric label="Quote reserve" value={`${quoteReserve} ${quoteSymbol}`} />
-          <Metric label="Curve inventory" value={`${tokenInventory} ${launch.symbol}`} />
-          <Metric label="Curve trade fee" value={`${launch.launchpad.tradeFeePips / 10_000}%`} />
-          <Metric label="Trades" value={String(launch.trades.length)} />
-        </dl>
-        <CurvePriceChart
-          trades={launch.trades}
-          quoteDecimals={quoteDecimals}
-          quoteSymbol={quoteSymbol}
-          tokenSymbol={launch.symbol}
-          totalSupply={totalSupply}
-          curveTokenSupplyRaw={
-            launch.launchpad.curveTokenSupplyRaw ??
-            ((BigInt(launch.totalSupplyRaw) * BigInt(1_000_000 - launch.devHoldingsPips)) / 1_000_000n).toString()
-          }
-          graduationThresholdRaw={launch.launchpad.graduationThresholdRaw}
-          currentProgress={progress}
-        />
-        <div className="mt-9 border-t border-line pt-5">
-          <div className="flex items-end justify-between">
+        <section className="glass min-w-0 overflow-hidden rounded-[2px] p-4 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-5">
             <div>
-              <p className="t-label text-up">On-chain activity</p>
-              <h3 className="mt-1 text-xl font-medium">Curve trades</h3>
+              <p className="t-label text-signal">Dynamic bonding curve</p>
+              <h2 className="mt-2 text-2xl font-medium">{launch.symbol} graduation</h2>
+              <p className="mt-2 text-muted">
+                Curve trades settle on-chain. The threshold-crossing buy automatically moves the
+                remaining reserves into permanently locked DAMM liquidity.
+              </p>
             </div>
-            <p className="t-label text-muted">Latest {launch.trades.length}</p>
+            <span
+              className={`t-label border px-3 py-2 ${graduated ? 'border-up/40 text-up' : 'border-signal/40 text-signal'}`}
+            >
+              {graduated ? 'Graduated' : 'Curve active'}
+            </span>
           </div>
-          {launch.trades.length ? (
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[44rem] text-left text-sm">
-                <thead className="t-label border-b border-line text-faint">
-                  <tr>
-                    <th className="px-3 py-3">Side</th>
-                    <th className="px-3 py-3">Trader</th>
-                    <th className="px-3 py-3">Quote</th>
-                    <th className="px-3 py-3">Tokens</th>
-                    <th className="px-3 py-3">Progress</th>
-                    <th className="px-3 py-3">Time</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {launch.trades.map(trade => (
-                    <tr
-                      key={`${trade.transactionHash}:${trade.logIndex}`}
-                      className="border-b border-line/70"
-                    >
-                      <td
-                        className={
-                          trade.side === 'buy' ? 'px-3 py-3 text-up' : 'px-3 py-3 text-down'
-                        }
-                      >
-                        {trade.side.toUpperCase()}
-                      </td>
-                      <td className="px-3 py-3 font-mono">
-                        {trade.trader.slice(0, 8)}…{trade.trader.slice(-4)}
-                      </td>
-                      <td className="px-3 py-3 font-mono">
-                        {formatUnits(BigInt(trade.quoteAmountRaw), quoteDecimals)} {quoteSymbol}
-                      </td>
-                      <td className="px-3 py-3 font-mono">
-                        {formatUnits(BigInt(trade.tokenAmountRaw), 18)} {launch.symbol}
-                      </td>
-                      <td className="px-3 py-3 font-mono">
-                        {trade.progressPips === 0 && BigInt(trade.quoteAmountRaw) > 0n
-                          ? '<0.0001%'
-                          : formatProgress(trade.progressPips / 10_000)}
-                      </td>
-                      <td className="px-3 py-3 text-muted">
-                        {new Date(trade.timestamp).toLocaleString()}
-                      </td>
+          <div className="mt-8">
+            <div
+              className="graduation-progress"
+              role="progressbar"
+              aria-label={`${launch.symbol} graduation progress`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Number(progress.toFixed(2))}
+            >
+              <div
+                className="graduation-progress__fill"
+                style={{ width: `${progress > 0 ? Math.max(progress, 0.35) : 0}%` }}
+              >
+                <span className="graduation-progress__shimmer" aria-hidden="true" />
+                {progress > 0 ? (
+                  <span className="graduation-progress__marker" aria-hidden="true" />
+                ) : null}
+              </div>
+            </div>
+            <div className="t-label mt-3 flex flex-wrap justify-between gap-2 text-muted">
+              <span>
+                <span className="text-fg">{progressLabel}</span> toward {graduationThreshold}{' '}
+                {quoteSymbol} graduation
+              </span>
+              <span>
+                {quoteReserve} / {graduationThreshold} {quoteSymbol}
+              </span>
+            </div>
+          </div>
+          <dl className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Metric label="Quote reserve" value={`${quoteReserve} ${quoteSymbol}`} />
+            <Metric label="Curve inventory" value={`${tokenInventory} ${launch.symbol}`} />
+            <Metric label="Curve trade fee" value={`${launch.launchpad.tradeFeePips / 10_000}%`} />
+            <Metric label="Trades" value={String(launch.trades.length)} />
+          </dl>
+          <CurvePriceChart
+            trades={launch.trades}
+            quoteDecimals={quoteDecimals}
+            quoteSymbol={quoteSymbol}
+            tokenSymbol={launch.symbol}
+            totalSupply={totalSupply}
+            curveTokenSupplyRaw={
+              launch.launchpad.curveTokenSupplyRaw ??
+              (
+                (BigInt(launch.totalSupplyRaw) * BigInt(1_000_000 - launch.devHoldingsPips)) /
+                1_000_000n
+              ).toString()
+            }
+            graduationThresholdRaw={launch.launchpad.graduationThresholdRaw}
+            currentProgress={progress}
+          />
+          <div className="mt-9 border-t border-line pt-5">
+            <div className="flex items-end justify-between">
+              <div>
+                <p className="t-label text-up">On-chain activity</p>
+                <h3 className="mt-1 text-xl font-medium">Curve trades</h3>
+              </div>
+              <p className="t-label text-muted">Latest {launch.trades.length}</p>
+            </div>
+            {launch.trades.length ? (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[44rem] text-left text-sm">
+                  <thead className="t-label border-b border-line text-faint">
+                    <tr>
+                      <th className="px-3 py-3">Side</th>
+                      <th className="px-3 py-3">Trader</th>
+                      <th className="px-3 py-3">Quote</th>
+                      <th className="px-3 py-3">Tokens</th>
+                      <th className="px-3 py-3">Progress</th>
+                      <th className="px-3 py-3">Time</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {launch.trades.map(trade => (
+                      <tr
+                        key={`${trade.transactionHash}:${trade.logIndex}`}
+                        className="border-b border-line/70"
+                      >
+                        <td
+                          className={
+                            trade.side === 'buy' ? 'px-3 py-3 text-up' : 'px-3 py-3 text-down'
+                          }
+                        >
+                          {trade.side.toUpperCase()}
+                        </td>
+                        <td className="px-3 py-3 font-mono">
+                          {trade.trader.slice(0, 8)}…{trade.trader.slice(-4)}
+                        </td>
+                        <td className="px-3 py-3 font-mono">
+                          {formatUnits(BigInt(trade.quoteAmountRaw), quoteDecimals)} {quoteSymbol}
+                        </td>
+                        <td className="px-3 py-3 font-mono">
+                          {formatUnits(BigInt(trade.tokenAmountRaw), 18)} {launch.symbol}
+                        </td>
+                        <td className="px-3 py-3 font-mono">
+                          {trade.progressPips === 0 && BigInt(trade.quoteAmountRaw) > 0n
+                            ? '<0.0001%'
+                            : formatProgress(trade.progressPips / 10_000)}
+                        </td>
+                        <td className="px-3 py-3 text-muted">
+                          {new Date(trade.timestamp).toLocaleString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="mt-4 border border-line p-6 text-sm text-muted">
+                No curve trades yet. The first confirmed buy or sell will appear here in realtime.
+              </p>
+            )}
+          </div>
+        </section>
+
+        <aside className="glass min-w-0 h-fit rounded-[2px] p-4 sm:p-5">
+          <p className="t-label text-muted">Trade {launch.symbol}</p>
+          {graduated ? (
+            <div className="mt-5">
+              <p className="text-sm text-muted">
+                The curve is closed. Trading and liquidity continue in the graduated DAMM pool.
+                Anyone may settle accrued Launch LP fees; distribution always follows the immutable
+                launchpad split.
+              </p>
+              {launch.graduation ? (
+                <a
+                  className="t-label mt-4 inline-flex min-h-11 items-center text-signal underline underline-offset-4"
+                  href={`/p/${launch.chainId}/${launch.graduation.pool}`}
+                >
+                  Open DAMM pool
+                </a>
+              ) : null}
+              <div className="mt-4">
+                <TxButton
+                  label="Distribute accrued LP fees"
+                  error={null}
+                  onExecute={claimLaunchFees}
+                  pendingLabel="Distributing LP fees…"
+                />
+              </div>
             </div>
           ) : (
-            <p className="mt-4 border border-line p-6 text-sm text-muted">
-              No curve trades yet. The first confirmed buy or sell will appear here in realtime.
-            </p>
-          )}
-        </div>
-      </section>
-
-      <aside className="glass min-w-0 h-fit rounded-[2px] p-4 sm:p-5">
-        <p className="t-label text-muted">Trade {launch.symbol}</p>
-        {graduated ? (
-          <div className="mt-5">
-            <p className="text-sm text-muted">
-              The curve is closed. Trading and liquidity continue in the graduated DAMM pool. Anyone
-              may settle accrued Launch LP fees; distribution always follows the immutable launchpad
-              split.
-            </p>
-            {launch.graduation ? (
-              <a
-                className="t-label mt-4 inline-flex min-h-11 items-center text-signal underline underline-offset-4"
-                href={`/p/${launch.chainId}/${launch.graduation.pool}`}
-              >
-                Open DAMM pool
-              </a>
-            ) : null}
-            <div className="mt-4">
-              <TxButton
-                label="Distribute accrued LP fees"
-                error={null}
-                onExecute={claimLaunchFees}
-                pendingLabel="Distributing LP fees…"
-              />
-            </div>
-          </div>
-        ) : (
-          <>
-            <div className="mt-5 grid grid-cols-2 border border-line">
-              <button
-                type="button"
-                onClick={() => {
-                  setSide('buy');
-                  reset();
-                }}
-                className={`t-label min-h-11 ${side === 'buy' ? 'bg-fg text-bg' : 'text-muted'}`}
-              >
-                Buy
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSide('sell');
-                  reset();
-                }}
-                className={`t-label min-h-11 ${side === 'sell' ? 'bg-fg text-bg' : 'text-muted'}`}
-              >
-                Sell
-              </button>
-            </div>
-            <label className="t-label mt-5 block text-muted">
-              Amount · {inputSymbol}
-              <input
-                className={control}
-                inputMode="decimal"
-                value={amount}
-                onChange={event => {
-                  setAmount(event.target.value);
-                  reset();
-                }}
-              />
-            </label>
-            <label className="t-label mt-5 block text-muted">
-              Slippage (%)
-              <input
-                className={control}
-                inputMode="decimal"
-                value={slippage}
-                onChange={event => {
-                  setSlippage(event.target.value);
-                  reset();
-                }}
-              />
-            </label>
-            {quote ? (
-              <dl className="t-label mt-5 grid gap-2 border-y border-line py-4">
-                <Row label="Expected output" value={`${quote.amountOut} ${outputSymbol}`} />
-                <Row label="Minimum received" value={`${quote.minimumAmountOut} ${outputSymbol}`} />
-                <Row label="Curve fee · raw" value={quote.feeRaw} />
-              </dl>
-            ) : null}
-            <div className="mt-5">
-              {prepared ? (
-                <TxButton
-                  label={`${side === 'buy' ? 'Buy' : 'Sell'} ${launch.symbol}`}
-                  error={null}
-                  onExecute={executeTrade}
-                  pendingLabel="Confirming curve trade…"
-                />
-              ) : quote ? (
-                <Button variant="primary" block disabled={busy} onClick={() => void prepareTrade()}>
-                  {busy ? 'Preparing transaction…' : 'Review transaction'}
-                </Button>
-              ) : (
-                <Button
-                  variant="primary"
-                  block
-                  disabled={
-                    busy || Number(amount) <= 0 || Number(slippage) <= 0 || Number(slippage) > 10
-                  }
-                  onClick={() => void requestQuote()}
+            <>
+              <div className="mt-5 grid grid-cols-2 border border-line">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSide('buy');
+                    reset();
+                  }}
+                  className={`t-label min-h-11 ${side === 'buy' ? 'bg-fg text-bg' : 'text-muted'}`}
                 >
-                  {busy ? 'Reading curve…' : 'Get on-chain quote'}
-                </Button>
-              )}
+                  Buy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSide('sell');
+                    reset();
+                  }}
+                  className={`t-label min-h-11 ${side === 'sell' ? 'bg-fg text-bg' : 'text-muted'}`}
+                >
+                  Sell
+                </button>
+              </div>
+              <label className="t-label mt-5 block text-muted">
+                Amount · {inputSymbol}
+                <input
+                  className={control}
+                  inputMode="decimal"
+                  value={amount}
+                  onChange={event => {
+                    setAmount(event.target.value);
+                    reset();
+                  }}
+                />
+              </label>
+              <label className="t-label mt-5 block text-muted">
+                Slippage (%)
+                <input
+                  className={control}
+                  inputMode="decimal"
+                  value={slippage}
+                  onChange={event => {
+                    setSlippage(event.target.value);
+                    reset();
+                  }}
+                />
+              </label>
+              {quote ? (
+                <dl className="t-label mt-5 grid gap-2 border-y border-line py-4">
+                  <Row label="Expected output" value={`${quote.amountOut} ${outputSymbol}`} />
+                  <Row
+                    label="Minimum received"
+                    value={`${quote.minimumAmountOut} ${outputSymbol}`}
+                  />
+                  <Row label="Curve fee · raw" value={quote.feeRaw} />
+                </dl>
+              ) : null}
+              <div className="mt-5">
+                {prepared ? (
+                  <TxButton
+                    label={`${side === 'buy' ? 'Buy' : 'Sell'} ${launch.symbol}`}
+                    error={null}
+                    onExecute={executeTrade}
+                    pendingLabel="Confirming curve trade…"
+                  />
+                ) : quote ? (
+                  <Button
+                    variant="primary"
+                    block
+                    disabled={busy}
+                    onClick={() => void prepareTrade()}
+                  >
+                    {busy ? 'Preparing transaction…' : 'Review transaction'}
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    block
+                    disabled={
+                      busy || Number(amount) <= 0 || Number(slippage) <= 0 || Number(slippage) > 10
+                    }
+                    onClick={() => void requestQuote()}
+                  >
+                    {busy ? 'Reading curve…' : 'Get on-chain quote'}
+                  </Button>
+                )}
+              </div>
+              <p role="alert" className="mt-3 min-h-5 text-sm text-down">
+                {error}
+              </p>
+            </>
+          )}
+          {!graduated && launch.progressPips >= 1_000_000 ? (
+            <div className="mt-6 border-t border-line pt-5">
+              <p className="mb-3 text-sm text-muted">
+                Threshold reached. Graduation creates the DAMM pool, seeds both reserves, and
+                permanently locks the Launch LP.
+              </p>
+              <TxButton
+                label="Graduate to DAMM"
+                error={null}
+                onExecute={prepareGraduation}
+                pendingLabel="Graduating launch…"
+              />
             </div>
-            <p role="alert" className="mt-3 min-h-5 text-sm text-down">
-              {error}
-            </p>
-          </>
-        )}
-        {!graduated && launch.progressPips >= 1_000_000 ? (
-          <div className="mt-6 border-t border-line pt-5">
-            <p className="mb-3 text-sm text-muted">
-              Threshold reached. Graduation creates the DAMM pool, seeds both reserves, and
-              permanently locks the Launch LP.
-            </p>
-            <TxButton
-              label="Graduate to DAMM"
-              error={null}
-              onExecute={prepareGraduation}
-              pendingLabel="Graduating launch…"
-            />
-          </div>
-        ) : null}
-      </aside>
+          ) : null}
+        </aside>
       </div>
     </div>
   );
@@ -587,9 +615,14 @@ function CurvePriceChart({
   const [unit, setUnit] = useState<'mcap' | 'price'>('mcap');
   const [source, setSource] = useState<'combined' | 'projection' | 'trades'>('combined');
   const { containerRef, handles } = useLightweightChart();
+  const fittedInterval = useRef<CurveInterval | null>(null);
+  const [resetViewKey, setResetViewKey] = useState(0);
   const candles = useMemo(() => {
     const seconds = curveIntervalSeconds[interval];
-    const buckets = new Map<number, { time: number; open: number; high: number; low: number; close: number; volume: number }>();
+    const buckets = new Map<
+      number,
+      { time: number; open: number; high: number; low: number; close: number; volume: number }
+    >();
     [...trades].reverse().forEach(trade => {
       const quote = Number(formatUnits(BigInt(trade.quoteAmountRaw), quoteDecimals));
       const tokens = Number(formatUnits(BigInt(trade.tokenAmountRaw), 18));
@@ -604,7 +637,14 @@ function CurvePriceChart({
         candle.close = price;
         candle.volume += quote;
       } else {
-        buckets.set(time, { time, open: price, high: price, low: price, close: price, volume: quote });
+        buckets.set(time, {
+          time,
+          open: price,
+          high: price,
+          low: price,
+          close: price,
+          volume: quote,
+        });
       }
     });
     return [...buckets.values()].sort((a, b) => a.time - b.time);
@@ -643,8 +683,18 @@ function CurvePriceChart({
         color: tokenColor(candle.close >= candle.open ? 'up' : 'down', 0.25),
       }))
     );
-    handles.chart.timeScale().fitContent();
   }, [candles, handles, totalSupply, unit]);
+
+  useEffect(() => {
+    if (!handles || candles.length === 0 || fittedInterval.current === interval) return;
+    handles.chart.timeScale().fitContent();
+    fittedInterval.current = interval;
+  }, [candles.length, handles, interval]);
+
+  useEffect(() => {
+    if (!handles || candles.length === 0 || resetViewKey === 0) return;
+    handles.chart.timeScale().fitContent();
+  }, [candles.length, handles, resetViewKey]);
 
   const latest = candles.at(-1);
   const projection = useMemo(() => {
@@ -672,11 +722,13 @@ function CurvePriceChart({
         const tokens = Number(formatUnits(BigInt(trade.tokenAmountRaw), 18));
         const price = tokens > 0 ? quote / tokens : Number.NaN;
         if (!Number.isFinite(price) || price <= 0) return [];
-        return [{
-          progress: trade.progressPips / 10_000,
-          value: unit === 'mcap' ? price * totalSupply : price,
-          side: trade.side,
-        }];
+        return [
+          {
+            progress: trade.progressPips / 10_000,
+            value: unit === 'mcap' ? price * totalSupply : price,
+            side: trade.side,
+          },
+        ];
       }),
     [quoteDecimals, totalSupply, trades, unit]
   );
@@ -706,6 +758,15 @@ function CurvePriceChart({
             className="col-span-2 w-full sm:w-auto"
           />
         ) : null}
+        {source === 'trades' ? (
+          <button
+            type="button"
+            onClick={() => setResetViewKey(value => value + 1)}
+            className="t-label min-h-10 border border-line bg-panel-2 px-3 text-muted transition hover:border-fg/40 hover:text-fg"
+          >
+            Reset zoom
+          </button>
+        ) : null}
         <p className="t-label ml-auto hidden text-[0.6875rem] text-faint lg:block">
           Drag to pan · scroll or pinch to zoom
         </p>
@@ -719,19 +780,32 @@ function CurvePriceChart({
             : 'On-chain curve projection · no simulated trades'}{' '}
         · {unit === 'mcap' ? `market cap in ${quoteSymbol}` : `${quoteSymbol} per ${tokenSymbol}`}
       </div>
-      <div className={`glass relative h-[320px] overflow-hidden rounded-[2px] sm:h-[440px] ${source === 'trades' ? '' : 'hidden'}`}>
+      <div
+        className={`glass relative h-[320px] overflow-hidden rounded-[2px] sm:h-[440px] ${source === 'trades' ? '' : 'hidden'}`}
+      >
         {latest ? (
           <p className="t-label pointer-events-none absolute left-2 top-1 z-10 flex flex-wrap gap-x-3 text-muted">
-            <span>O <span className="text-fg">{formatChartValue(latest.open, unit, totalSupply)}</span></span>
-            <span>H <span className="text-fg">{formatChartValue(latest.high, unit, totalSupply)}</span></span>
-            <span>L <span className="text-fg">{formatChartValue(latest.low, unit, totalSupply)}</span></span>
-            <span>C <span className="text-fg">{formatChartValue(latest.close, unit, totalSupply)}</span></span>
+            <span>
+              O <span className="text-fg">{formatChartValue(latest.open, unit, totalSupply)}</span>
+            </span>
+            <span>
+              H <span className="text-fg">{formatChartValue(latest.high, unit, totalSupply)}</span>
+            </span>
+            <span>
+              L <span className="text-fg">{formatChartValue(latest.low, unit, totalSupply)}</span>
+            </span>
+            <span>
+              C <span className="text-fg">{formatChartValue(latest.close, unit, totalSupply)}</span>
+            </span>
           </p>
         ) : null}
         <div ref={containerRef} className="h-full w-full font-mono" />
         {!latest ? (
           <div className="absolute inset-0 z-20 grid place-items-center overflow-hidden bg-bg/90 px-6 text-center">
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-40 [background-image:linear-gradient(rgb(var(--fg)/0.12)_1px,transparent_1px),linear-gradient(90deg,rgb(var(--fg)/0.12)_1px,transparent_1px)] [background-size:44px_44px]" />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 opacity-40 [background-image:linear-gradient(rgb(var(--fg)/0.12)_1px,transparent_1px),linear-gradient(90deg,rgb(var(--fg)/0.12)_1px,transparent_1px)] [background-size:44px_44px]"
+            />
             <div className="relative flex max-w-md flex-col items-center">
               <span className="grid size-12 place-items-center rounded-full border border-line bg-panel-2 text-muted">
                 <CandlestickChart aria-hidden="true" className="size-5" strokeWidth={1.5} />
@@ -783,14 +857,25 @@ function CurveProjectionChart({
   const maximum = Math.max(...positiveValues);
   const logMinimum = Math.log10(minimum);
   const logSpread = Math.max(Math.log10(maximum) - logMinimum, Number.EPSILON);
-  const x = (progress: number) => inset.left + (Math.min(100, Math.max(0, progress)) / 100) * drawableWidth;
-  const y = (value: number) => inset.top + (1 - (Math.log10(Math.max(value, minimum)) - logMinimum) / logSpread) * drawableHeight;
+  const x = (progress: number) =>
+    inset.left + (Math.min(100, Math.max(0, progress)) / 100) * drawableWidth;
+  const y = (value: number) =>
+    inset.top +
+    (1 - (Math.log10(Math.max(value, minimum)) - logMinimum) / logSpread) * drawableHeight;
   const line = points.map(point => `${x(point.progress)},${y(point.value)}`).join(' ');
   const area = `${inset.left},${height - inset.bottom} ${line} ${width - inset.right},${height - inset.bottom}`;
-  const valueLabel = (value: number) => unit === 'mcap' ? `${formatCompactValue(value)} ${quoteSymbol}` : `${formatCurvePrice(value)} ${quoteSymbol}`;
+  const valueLabel = (value: number) =>
+    unit === 'mcap'
+      ? `${formatCompactValue(value)} ${quoteSymbol}`
+      : `${formatCurvePrice(value)} ${quoteSymbol}`;
   return (
     <div className="glass relative h-[320px] overflow-hidden rounded-[2px] sm:h-[440px]">
-      <svg viewBox={`0 0 ${width} ${height}`} className="size-full" role="img" aria-label="On-chain bonding curve projection">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="size-full"
+        role="img"
+        aria-label="On-chain bonding curve projection"
+      >
         <defs>
           <linearGradient id="launch-curve-area" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor="rgb(var(--signal))" stopOpacity="0.24" />
@@ -799,8 +884,24 @@ function CurveProjectionChart({
         </defs>
         {[0, 25, 50, 75, 100].map(progress => (
           <g key={progress}>
-            <line x1={x(progress)} x2={x(progress)} y1={inset.top} y2={height - inset.bottom} stroke="rgb(var(--fg))" strokeOpacity="0.07" />
-            <text x={x(progress)} y={height - 18} textAnchor="middle" fill="rgb(var(--faint))" fontSize="11" fontFamily="var(--font-mono)">{progress}%</text>
+            <line
+              x1={x(progress)}
+              x2={x(progress)}
+              y1={inset.top}
+              y2={height - inset.bottom}
+              stroke="rgb(var(--fg))"
+              strokeOpacity="0.07"
+            />
+            <text
+              x={x(progress)}
+              y={height - 18}
+              textAnchor="middle"
+              fill="rgb(var(--faint))"
+              fontSize="11"
+              fontFamily="var(--font-mono)"
+            >
+              {progress}%
+            </text>
           </g>
         ))}
         {[0, 0.5, 1].map(ratio => {
@@ -808,17 +909,65 @@ function CurveProjectionChart({
           const ordinate = y(value);
           return (
             <g key={ratio}>
-              <line x1={inset.left} x2={width - inset.right} y1={ordinate} y2={ordinate} stroke="rgb(var(--fg))" strokeOpacity="0.07" />
-              <text x={inset.left - 10} y={ordinate + 4} textAnchor="end" fill="rgb(var(--faint))" fontSize="10" fontFamily="var(--font-mono)">{unit === 'mcap' ? formatCompactValue(value) : formatCurvePrice(value)}</text>
+              <line
+                x1={inset.left}
+                x2={width - inset.right}
+                y1={ordinate}
+                y2={ordinate}
+                stroke="rgb(var(--fg))"
+                strokeOpacity="0.07"
+              />
+              <text
+                x={inset.left - 10}
+                y={ordinate + 4}
+                textAnchor="end"
+                fill="rgb(var(--faint))"
+                fontSize="10"
+                fontFamily="var(--font-mono)"
+              >
+                {unit === 'mcap' ? formatCompactValue(value) : formatCurvePrice(value)}
+              </text>
             </g>
           );
         })}
         <polygon points={area} fill="url(#launch-curve-area)" />
-        <polyline points={line} fill="none" stroke="rgb(var(--signal))" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-        <line x1={x(currentProgress)} x2={x(currentProgress)} y1={inset.top} y2={height - inset.bottom} stroke="rgb(var(--metal-hi))" strokeDasharray="5 5" strokeOpacity="0.7" />
-        <circle cx={x(currentProgress)} cy={y(points[Math.min(100, Math.max(0, Math.round(currentProgress)))]?.value ?? minimum)} r="5" fill="rgb(var(--metal-hi))" />
+        <polyline
+          points={line}
+          fill="none"
+          stroke="rgb(var(--signal))"
+          strokeWidth="2"
+          vectorEffect="non-scaling-stroke"
+        />
+        <line
+          x1={x(currentProgress)}
+          x2={x(currentProgress)}
+          y1={inset.top}
+          y2={height - inset.bottom}
+          stroke="rgb(var(--metal-hi))"
+          strokeDasharray="5 5"
+          strokeOpacity="0.7"
+        />
+        <circle
+          cx={x(currentProgress)}
+          cy={y(points[Math.min(100, Math.max(0, Math.round(currentProgress)))]?.value ?? minimum)}
+          r="5"
+          fill="rgb(var(--metal-hi))"
+        />
         {markers.map((marker, index) => (
-          <circle key={`${marker.progress}:${index}`} cx={x(Math.max(marker.progress, 0.35))} cy={y(marker.value)} r="5" fill={`rgb(var(--${marker.side === 'buy' ? 'up' : 'down'}))`} stroke="rgb(var(--bg))" strokeWidth="2"><title>{marker.side.toUpperCase()} · {valueLabel(marker.value)} · {formatProgress(marker.progress)}</title></circle>
+          <circle
+            key={`${marker.progress}:${index}`}
+            cx={x(Math.max(marker.progress, 0.35))}
+            cy={y(marker.value)}
+            r="5"
+            fill={`rgb(var(--${marker.side === 'buy' ? 'up' : 'down'}))`}
+            stroke="rgb(var(--bg))"
+            strokeWidth="2"
+          >
+            <title>
+              {marker.side.toUpperCase()} · {valueLabel(marker.value)} ·{' '}
+              {formatProgress(marker.progress)}
+            </title>
+          </circle>
         ))}
       </svg>
       <div className="t-label pointer-events-none absolute left-3 top-3 border border-line bg-bg/80 px-2 py-1 text-faint">
@@ -868,7 +1017,12 @@ function HeaderMetric({ label, value, tone }: { label: string; value: string; to
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <dt className="t-label text-faint">{label}</dt>
-      <dd className={`truncate font-mono text-sm tabular-nums ${tone === 'up' ? 'text-up' : ''}`} title={value}>{value}</dd>
+      <dd
+        className={`truncate font-mono text-sm tabular-nums ${tone === 'up' ? 'text-up' : ''}`}
+        title={value}
+      >
+        {value}
+      </dd>
     </div>
   );
 }

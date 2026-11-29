@@ -69,6 +69,7 @@ const apiCallout: ApiCallout = {
     hasOppositeSide: true,
     isDevOrTopHolder: null,
     isFreshWallet: null,
+    selfTailDetected: false,
     inRangePercentage: 75,
     heldDurationSeconds: '7200',
   },
@@ -150,4 +151,26 @@ test('maps canonical API callouts without fabricating USD or unknown integrity s
   assert.equal(callout.views, 7);
   assert.deepEqual(callout.comments, []);
   assert.deepEqual(callout.updates, [{ text: 'Added', ago: '20m' }]);
+});
+
+test('renders a migrated callout as a link to its replacement position range', () => {
+  const migrated = apiCalloutToCallout(
+    {
+      ...apiCallout,
+      updates: [{
+        ...apiCallout.updates[0]!,
+        type: 'Migrated',
+        positionId: '42',
+        lowerBin: 100,
+        upperBin: 120,
+      }],
+    },
+    pool,
+    candles,
+    new Date('2026-11-23T12:00:00.000Z')
+  );
+  assert.deepEqual(migrated.updates, [{
+    text: 'Migrated into Position #42 · bins 100–120',
+    ago: '20m',
+  }]);
 });

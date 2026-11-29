@@ -39,6 +39,51 @@ function elapsedLabel(timestamp: string): string {
   return `${Math.floor(seconds / 86_400)}d`;
 }
 
+function historicalAmount(value: string | undefined, symbol: string): string {
+  const amount = Number(value ?? 0);
+  if (!Number.isFinite(amount)) return `0 ${symbol}`;
+  return `${amount.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${symbol}`;
+}
+
+function LaunchpadHistoricalStats({
+  launchpad,
+  quoteSymbol,
+}: {
+  launchpad: ApiLaunchpad;
+  quoteSymbol: string;
+}) {
+  const reputation = launchpad.reputation;
+  return (
+    <div className="mt-3 border-t border-line pt-3">
+      <p className="t-label mb-2 text-faint">
+        Historical{reputation ? ` · ${reputation.window}` : ''}
+      </p>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+        <div>
+          <dt className="t-label text-faint">Volume</dt>
+          <dd className="mt-1 truncate font-mono text-sm text-fg">
+            {historicalAmount(reputation?.volumeQuote, quoteSymbol)}
+          </dd>
+        </div>
+        <div>
+          <dt className="t-label text-faint">Launchpad revenue</dt>
+          <dd className="mt-1 truncate font-mono text-sm text-fg">
+            {historicalAmount(reputation?.revenueQuote, quoteSymbol)}
+          </dd>
+        </div>
+        <div>
+          <dt className="t-label text-faint">Tokens launched</dt>
+          <dd className="mt-1 font-mono text-sm text-fg">{launchpad.launchCount}</dd>
+        </div>
+        <div>
+          <dt className="t-label text-faint">Graduated</dt>
+          <dd className="mt-1 font-mono text-sm text-fg">{reputation?.graduations ?? 0}</dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
 const actionClass =
   'inline-flex min-h-9 items-center gap-1.5 rounded-[2px] px-1.5 text-muted transition-colors hover:text-fg aria-pressed:text-signal disabled:opacity-50';
 
@@ -79,36 +124,42 @@ function LaunchpadAttachment({
           />
         )}
       </div>
-      <div className="flex items-center gap-3 p-4">
-        <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-full border border-line-strong bg-panel-2">
-          {launchpad.logoUrl ? (
-            <img
-              src={launchpad.logoUrl}
-              alt={`${launchpad.name} logo`}
-              referrerPolicy="no-referrer"
-              className="size-full rounded-full object-cover"
-            />
-          ) : (
-            <span className="font-mono text-sm">{launchpad.name.slice(0, 2).toUpperCase()}</span>
-          )}
-        </span>
-        <div className="min-w-0 flex-1">
-          <h3 className="truncate font-medium">{launchpad.name}</h3>
-          <p className="t-label mt-1 truncate text-muted">
-            {launchpad.protection.enabled ? 'Protected launch' : 'Open launch'} ·{' '}
-            {quoteAsset?.symbol ?? 'Quote token'}
-          </p>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <p className="t-label text-faint">{tradeFee}% trading fee</p>
-            <ReputationBadge
-              reputation={launchpad.reputation}
-              quoteSymbol={quoteAsset?.symbol ?? 'quote'}
-            />
+      <div className="p-4">
+        <div className="flex items-center gap-3">
+          <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-full border border-line-strong bg-panel-2">
+            {launchpad.logoUrl ? (
+              <img
+                src={launchpad.logoUrl}
+                alt={`${launchpad.name} logo`}
+                referrerPolicy="no-referrer"
+                className="size-full rounded-full object-cover"
+              />
+            ) : (
+              <span className="font-mono text-sm">{launchpad.name.slice(0, 2).toUpperCase()}</span>
+            )}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate font-medium">{launchpad.name}</h3>
+            <p className="t-label mt-1 truncate text-muted">
+              {launchpad.protection.enabled ? 'Protected launch' : 'Open launch'} ·{' '}
+              {quoteAsset?.symbol ?? 'Quote token'}
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <p className="t-label text-faint">{tradeFee}% trading fee</p>
+              <ReputationBadge
+                reputation={launchpad.reputation}
+                quoteSymbol={quoteAsset?.symbol ?? 'quote'}
+              />
+            </div>
           </div>
+          <span className="t-label inline-flex shrink-0 items-center gap-1 text-fg">
+            Open <ArrowRight aria-hidden="true" className="size-3.5" />
+          </span>
         </div>
-        <span className="t-label inline-flex shrink-0 items-center gap-1 text-fg">
-          Open <ArrowRight aria-hidden="true" className="size-3.5" />
-        </span>
+        <LaunchpadHistoricalStats
+          launchpad={launchpad}
+          quoteSymbol={quoteAsset?.symbol ?? 'quote'}
+        />
       </div>
     </Link>
   );

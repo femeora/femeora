@@ -1,6 +1,6 @@
 import type { PositionEventProjection } from '../position-events.js';
 
-export type CalloutUpdateType = 'Added' | 'Removed' | 'Rebalanced' | 'Closed';
+export type CalloutUpdateType = 'Added' | 'Removed' | 'Rebalanced' | 'Closed' | 'Migrated';
 
 function eventKey(event: PositionEventProjection): string {
   return `${event.transactionHash.toLowerCase()}:${event.logIndex}`;

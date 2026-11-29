@@ -25,7 +25,12 @@ import {
   type FeeAccrualEvent,
   type PositionShareChange,
 } from './processors/fee-credits.js';
-import { resolveCalloutIntent, resolveRebalanceIntent, resolveTailIntent } from './processors/intent-linking.js';
+import {
+  resolveCalloutIntent,
+  resolveMigrationIntent,
+  resolveRebalanceIntent,
+  resolveTailIntent,
+} from './processors/intent-linking.js';
 import { positionCashFlow } from './processors/position-accounting.js';
 import {
   calculateAlwaysInRangeClock,
@@ -34,7 +39,12 @@ import {
 } from './processors/range-clock.js';
 import { ensureCanonicalCursor } from './reorg.js';
 import { collectLaunchEvents, persistLaunchEvents } from './launch-events.js';
+import {
+  collectLaunchpadShareEvents,
+  persistLaunchpadShareEvents,
+} from './launchpad-share-events.js';
 import { collectTailRewardEvents } from './tail-reward-events.js';
+import { collectFemBuybackEvents, persistFemBuybackEvents } from './fem-buyback-events.js';
 
 interface BackfillResult {
   readonly batches: number;
@@ -44,6 +54,8 @@ interface BackfillResult {
   readonly swapsProjected: number;
   readonly positionEventsProjected: number;
   readonly tailRewardsProjected: number;
+  readonly launchpadShareEventsProjected: number;
+  readonly femBuybackEventsProjected: number;
   readonly fromBlock: bigint;
   readonly toBlock: bigint;
 }
@@ -188,6 +200,8 @@ export async function backfillPoolRegistry(
   let swapsProjected = 0;
   let positionEventsProjected = 0;
   let tailRewardsProjected = 0;
+  let launchpadShareEventsProjected = 0;
+  let femBuybackEventsProjected = 0;
 
   while (nextBlock <= chain.safeBlock) {
     const configuredEnd = nextBlock + BigInt(environment.INDEXER_BATCH_SIZE) - 1n;
@@ -251,10 +265,7 @@ export async function backfillPoolRegistry(
       existingPools.map(pool => [pool.address.toLowerCase(), pool.activeBin])
     );
     const initialActiveBinByAddress = new Map(
-      initializedLogs.map(log => [
-        log.args.pool.toLowerCase(),
-        Number(log.args.initialActiveBin),
-      ])
+      initializedLogs.map(log => [log.args.pool.toLowerCase(), Number(log.args.initialActiveBin)])
     );
     for (const log of discoveryLogs) {
       if (Number(log.args.key.model) !== 1) continue;
@@ -290,14 +301,19 @@ export async function backfillPoolRegistry(
       })
     );
     const poolCaps = new Map<string, { reserveCapX: string; reserveCapY: string }>(
-      existingPools.flatMap(pool => (
+      existingPools.flatMap(pool =>
         pool.reserveCapX !== null && pool.reserveCapY !== null
-          ? [[pool.address.toLowerCase(), {
-              reserveCapX: pool.reserveCapX.toFixed(0),
-              reserveCapY: pool.reserveCapY.toFixed(0),
-            }] as const]
+          ? [
+              [
+                pool.address.toLowerCase(),
+                {
+                  reserveCapX: pool.reserveCapX.toFixed(0),
+                  reserveCapY: pool.reserveCapY.toFixed(0),
+                },
+              ] as const,
+            ]
           : []
-      ))
+      )
     );
     await Promise.all(
       discoveryLogs.map(async log => {
@@ -308,12 +324,9 @@ export async function backfillPoolRegistry(
         if (poolCaps.has(log.args.pool.toLowerCase())) return;
         const blockNumber = requireMinedValue(log.blockNumber, 'BLOCK_NUMBER');
         const type = Number(log.args.key.model) === 0 ? 'DAMM' : 'DLMM';
-        const caps = await readPoolReserveCaps(
-          client,
-          log.args.pool,
-          type,
-          blockNumber
-        ).catch(() => null);
+        const caps = await readPoolReserveCaps(client, log.args.pool, type, blockNumber).catch(
+          () => null
+        );
         if (!caps) return;
         poolCaps.set(log.args.pool.toLowerCase(), {
           reserveCapX: caps[0].toString(),
@@ -325,7 +338,19 @@ export async function backfillPoolRegistry(
       where: { chainId: chain.chainId, canonical: true },
       select: { curve: true, launchpad: { select: { quoteToken: true } } },
     });
-    const [poolEvents, positionEvents, positionShareEvents, launchEvents, tailRewardEvents] = await Promise.all([
+    const existingRevenueVaults = await prisma.launchpadRevenueVault.findMany({
+      where: { chainId: chain.chainId, canonical: true },
+      select: { address: true },
+    });
+    const [
+      poolEvents,
+      positionEvents,
+      positionShareEvents,
+      launchEvents,
+      tailRewardEvents,
+      launchpadShareEvents,
+      femBuybackEvents,
+    ] = await Promise.all([
       collectPoolEvents(client, [...descriptorByAddress.values()], nextBlock, endBlock),
       collectPositionEvents(client, deployment.positionManagerV2, nextBlock, endBlock),
       collectPositionShareEvents(client, deployment.positionManagerV2, nextBlock, endBlock),
@@ -334,9 +359,22 @@ export async function backfillPoolRegistry(
         environment,
         existingLaunches.map(launch => launch.curve as Address),
         nextBlock,
-        endBlock,
+        endBlock
       ),
       collectTailRewardEvents(client, deployment.feeSplitter, nextBlock, endBlock),
+      collectLaunchpadShareEvents(
+        client,
+        environment.LAUNCHPAD_REVENUE_VAULT_FACTORY_ADDRESS as Address | undefined,
+        existingRevenueVaults.map(vault => vault.address as Address),
+        nextBlock,
+        endBlock
+      ),
+      collectFemBuybackEvents(
+        client,
+        environment.FEM_BUYBACK_BURNER_ADDRESS as Address | undefined,
+        nextBlock,
+        endBlock
+      ),
     ]);
     const calloutUpdateTypes = classifyCalloutUpdates(positionEvents);
     const persistedLaunchpadQuotes = await prisma.launchpad.findMany({
@@ -347,14 +385,19 @@ export async function backfillPoolRegistry(
       },
       select: { launchpadId: true, quoteToken: true },
     });
-    const batchLaunchpadQuotes = new Map(
-      [
-        ...persistedLaunchpadQuotes.map(launchpad => [launchpad.launchpadId, launchpad.quoteToken.toLowerCase()] as const),
-        ...launchEvents.launchpads.map(launchpad => [launchpad.launchpadId, launchpad.quoteToken.toLowerCase()] as const),
-      ]
-    );
+    const batchLaunchpadQuotes = new Map([
+      ...persistedLaunchpadQuotes.map(
+        launchpad => [launchpad.launchpadId, launchpad.quoteToken.toLowerCase()] as const
+      ),
+      ...launchEvents.launchpads.map(
+        launchpad => [launchpad.launchpadId, launchpad.quoteToken.toLowerCase()] as const
+      ),
+    ]);
     const quoteByCurve = new Map(
-      existingLaunches.map(launch => [launch.curve.toLowerCase(), launch.launchpad.quoteToken.toLowerCase()])
+      existingLaunches.map(launch => [
+        launch.curve.toLowerCase(),
+        launch.launchpad.quoteToken.toLowerCase(),
+      ])
     );
     for (const launch of launchEvents.launches) {
       const quoteToken = batchLaunchpadQuotes.get(launch.launchpadId);
@@ -439,9 +482,7 @@ export async function backfillPoolRegistry(
               tokenYDecimals: tokenDecimals.get(key.token1.toLowerCase()) ?? null,
               binStep: Number(key.binStepBps),
               baseFeePips: Number(key.feePips),
-              ...(caps
-                ? { reserveCapX: caps.reserveCapX, reserveCapY: caps.reserveCapY }
-                : {}),
+              ...(caps ? { reserveCapX: caps.reserveCapX, reserveCapY: caps.reserveCapY } : {}),
               activeBin: activeBinByAddress.get(pool.toLowerCase()) ?? null,
               canonical: true,
             },
@@ -490,7 +531,13 @@ export async function backfillPoolRegistry(
           const poolId = poolIdByAddress.get(swap.poolAddress.toLowerCase());
           if (!poolId) throw new Error('POOL_ID_MISSING');
           const existingSwap = await transaction.swap.findUnique({
-            where: { chainId_transactionHash_logIndex: { chainId: chain.chainId, transactionHash: swap.transactionHash, logIndex: swap.logIndex } },
+            where: {
+              chainId_transactionHash_logIndex: {
+                chainId: chain.chainId,
+                transactionHash: swap.transactionHash,
+                logIndex: swap.logIndex,
+              },
+            },
             select: { logIndex: true },
           });
           await transaction.swap.upsert({
@@ -563,12 +610,22 @@ export async function backfillPoolRegistry(
           });
           if (!existingSwap && swap.activeBinBefore !== null && swap.activeBinAfter !== null) {
             const callouts = await transaction.callout.findMany({
-              where: { chainId: chain.chainId, poolId, canonical: true, hidden: false, deletedAt: null, position: { status: 'open' } },
+              where: {
+                chainId: chain.chainId,
+                poolId,
+                canonical: true,
+                hidden: false,
+                deletedAt: null,
+                position: { status: 'open' },
+              },
               select: { id: true, userId: true, lowerBin: true, upperBin: true },
             });
             for (const callout of callouts) {
-              const wasInRange = swap.activeBinBefore >= callout.lowerBin && swap.activeBinBefore <= callout.upperBin;
-              const isInRange = swap.activeBinAfter >= callout.lowerBin && swap.activeBinAfter <= callout.upperBin;
+              const wasInRange =
+                swap.activeBinBefore >= callout.lowerBin &&
+                swap.activeBinBefore <= callout.upperBin;
+              const isInRange =
+                swap.activeBinAfter >= callout.lowerBin && swap.activeBinAfter <= callout.upperBin;
               if (wasInRange === isInRange) continue;
               const type = isInRange ? 'position_in_range' : 'position_out_of_range';
               const notification = await transaction.notification.create({
@@ -719,7 +776,9 @@ export async function backfillPoolRegistry(
         for (const event of positionEvents) {
           const poolId = poolIdByAddress.get(event.state.pool.toLowerCase());
           if (!poolId) throw new Error('POSITION_POOL_ID_MISSING');
-          const accountingPool = await transaction.pool.findUniqueOrThrow({ where: { id: poolId } });
+          const accountingPool = await transaction.pool.findUniqueOrThrow({
+            where: { id: poolId },
+          });
           const cashFlow = storablePositionCashFlow(positionCashFlow(event, accountingPool));
           const current = await transaction.position.findUnique({
             where: { chainId_id: { chainId: chain.chainId, id: event.positionId } },
@@ -800,20 +859,24 @@ export async function backfillPoolRegistry(
               eventType: event.kind,
               owner,
               payload: event.payload,
-              ...(cashFlow ? {
-                cashFlowType: cashFlow.direction,
-                amountQuote: cashFlow.amountQuote,
-              } : {}),
+              ...(cashFlow
+                ? {
+                    cashFlowType: cashFlow.direction,
+                    amountQuote: cashFlow.amountQuote,
+                  }
+                : {}),
             },
             update: {
               blockHash: event.blockHash,
               timestamp: event.timestamp,
               owner,
               payload: event.payload,
-              ...(cashFlow ? {
-                cashFlowType: cashFlow.direction,
-                amountQuote: cashFlow.amountQuote,
-              } : {}),
+              ...(cashFlow
+                ? {
+                    cashFlowType: cashFlow.direction,
+                    amountQuote: cashFlow.amountQuote,
+                  }
+                : {}),
               canonical: true,
             },
           });
@@ -943,7 +1006,11 @@ export async function backfillPoolRegistry(
                       aggregateId: follower.followerId,
                       chainId: chain.chainId,
                       blockNumber: event.blockNumber,
-                      payload: { notificationId: notification.id, userId: follower.followerId, type: 'callout_new' },
+                      payload: {
+                        notificationId: notification.id,
+                        userId: follower.followerId,
+                        type: 'callout_new',
+                      },
                     },
                   });
                 }
@@ -976,6 +1043,43 @@ export async function backfillPoolRegistry(
               }
             }
 
+            const migrationLink = await resolveMigrationIntent(transaction, {
+              chainId: chain.chainId,
+              poolId,
+              tag: event.state.tag,
+              owner,
+              eventTimestamp: event.timestamp,
+            });
+            if (migrationLink) {
+              const consumed = await transaction.calloutIntent.updateMany({
+                where: { id: migrationLink.intent.id, consumedAt: null },
+                data: { consumedAt: event.timestamp },
+              });
+              if (consumed.count === 1) {
+                await transaction.callout.update({
+                  where: { id: migrationLink.sourceCallout.id },
+                  data: {
+                    poolId,
+                    positionId: event.positionId,
+                    shape: event.state.shape,
+                    lowerBin: event.state.lowerBin,
+                    upperBin: event.state.upperBin,
+                    status: 'live',
+                  },
+                });
+                await persistCalloutUpdate(transaction, {
+                  chainId: chain.chainId,
+                  positionId: event.positionId,
+                  positionEventId: storedEvent.id,
+                  transactionHash: event.transactionHash,
+                  logIndex: event.logIndex,
+                  blockNumber: event.blockNumber,
+                  type: 'Migrated',
+                  calloutId: migrationLink.sourceCallout.id,
+                });
+              }
+            }
+
             const tailLink = await resolveTailIntent(transaction, {
               chainId: chain.chainId,
               poolId,
@@ -990,6 +1094,7 @@ export async function backfillPoolRegistry(
                 data: { consumedAt: event.timestamp },
               });
               if (consumed.count === 1) {
+                const sameIdentity = tailLink.sourceCallout.userId === tailLink.intent.userId;
                 await transaction.tail.upsert({
                   where: {
                     chainId_positionId: { chainId: chain.chainId, positionId: event.positionId },
@@ -1001,6 +1106,8 @@ export async function backfillPoolRegistry(
                     tailerUserId: tailLink.intent.userId,
                     tailerWallet: owner,
                     mode: tailLink.intent.mode ?? 'same_range',
+                    selfTail: sameIdentity,
+                    selfTailReason: sameIdentity ? 'same_x_identity' : null,
                     createdAt: event.timestamp,
                   },
                   update: {
@@ -1008,6 +1115,8 @@ export async function backfillPoolRegistry(
                     tailerUserId: tailLink.intent.userId,
                     tailerWallet: owner,
                     mode: tailLink.intent.mode ?? 'same_range',
+                    selfTail: sameIdentity,
+                    selfTailReason: sameIdentity ? 'same_x_identity' : null,
                     createdAt: event.timestamp,
                   },
                 });
@@ -1017,7 +1126,9 @@ export async function backfillPoolRegistry(
                   transaction.reply.count({
                     where: { calloutId: tailLink.sourceCallout.id, hidden: false },
                   }),
-                  transaction.tail.count({ where: { calloutId: tailLink.sourceCallout.id } }),
+                  transaction.tail.count({
+                    where: { calloutId: tailLink.sourceCallout.id, selfTail: false },
+                  }),
                 ]);
                 const tailDedupKey = `${chain.chainId}:${event.transactionHash}:${event.logIndex}:callout.stats.tail`;
                 await transaction.outboxEvent.upsert({
@@ -1085,11 +1196,21 @@ export async function backfillPoolRegistry(
               select: { openingQuote: true },
             }),
             transaction.positionEvent.aggregate({
-              where: { chainId: chain.chainId, positionId, canonical: true, cashFlowType: 'deposit' },
+              where: {
+                chainId: chain.chainId,
+                positionId,
+                canonical: true,
+                cashFlowType: 'deposit',
+              },
               _sum: { amountQuote: true },
             }),
             transaction.positionEvent.aggregate({
-              where: { chainId: chain.chainId, positionId, canonical: true, cashFlowType: 'withdrawal' },
+              where: {
+                chainId: chain.chainId,
+                positionId,
+                canonical: true,
+                cashFlowType: 'withdrawal',
+              },
               _sum: { amountQuote: true },
             }),
           ]);
@@ -1291,6 +1412,8 @@ export async function backfillPoolRegistry(
         // Launch persistence runs after pool and position projection so a
         // graduation can atomically attach its permanently locked LP callout.
         await persistLaunchEvents(transaction, chain.chainId, launchEvents);
+        await persistLaunchpadShareEvents(transaction, chain.chainId, launchpadShareEvents);
+        await persistFemBuybackEvents(transaction, chain.chainId, femBuybackEvents);
 
         await transaction.canonicalBlock.upsert({
           where: {
@@ -1328,6 +1451,9 @@ export async function backfillPoolRegistry(
     swapsProjected += poolEvents.swaps.length;
     positionEventsProjected += positionEvents.length;
     tailRewardsProjected += tailRewardEvents.length;
+    launchpadShareEventsProjected +=
+      launchpadShareEvents.vaults.length + launchpadShareEvents.events.length;
+    femBuybackEventsProjected += femBuybackEvents.length;
     batches += 1;
     nextBlock = endBlock + 1n;
   }
@@ -1340,6 +1466,8 @@ export async function backfillPoolRegistry(
     swapsProjected,
     positionEventsProjected,
     tailRewardsProjected,
+    launchpadShareEventsProjected,
+    femBuybackEventsProjected,
     fromBlock: firstBlock,
     toBlock: nextBlock > firstBlock ? nextBlock - 1n : firstBlock - 1n,
   };

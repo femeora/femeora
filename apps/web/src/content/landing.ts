@@ -294,6 +294,7 @@ const footerColumns: readonly FooterColumn[] = [
       { label: 'Pools', href: '/pools' },
       { label: 'Leaderboard', href: '/leaderboard' },
       { label: 'Portfolio', href: '/portfolio' },
+      { label: 'FEM burn', href: '/burn' },
       { label: 'Documentation', href: '/docs' },
       { label: 'Mainnet contracts', href: '/docs#contracts' },
       { label: 'Testnet guide', href: '/testnet-guide' },

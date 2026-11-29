@@ -72,6 +72,8 @@ test('uses verified catalog identity instead of the generic token fallback', () 
       address: '0xe8ffd7e24187f72afb08d75b1bb13088a989a791',
       symbol: 'DELTA',
       name: 'Delta',
+      decimals: 18,
+      totalSupplyRaw: '1000000000000000000000000000',
       logoUrl: 'https://cdn.dexscreener.com/delta.png',
     },
     quoteToken: pool.tokenX,
@@ -81,6 +83,34 @@ test('uses verified catalog identity instead of the generic token fallback', () 
   assert.equal(mapped.baseName, 'Delta');
   assert.equal(mapped.baseLogoUrl, 'https://cdn.dexscreener.com/delta.png');
   assert.equal(mapped.quote, 'WETH');
+});
+
+test('uses cached token supply for USD-quoted market cap', () => {
+  const mapped = apiPoolToPool({
+    ...pool,
+    tokenXAsset: {
+      address: pool.tokenX,
+      symbol: 'FEM',
+      name: 'Femeora',
+      decimals: 18,
+      totalSupplyRaw: '800000000000000000000000000',
+      logoUrl: null,
+    },
+    tokenYAsset: {
+      address: pool.tokenY,
+      symbol: 'USDG',
+      name: 'Global Dollar',
+      decimals: 6,
+      totalSupplyRaw: '1000000000000',
+      logoUrl: null,
+    },
+  }, {
+    timestamp: '2026-11-29T00:00:00.000Z',
+    open: '0.01', high: '0.01', low: '0.01', close: '0.01',
+    volumeX: '0', volumeY: '0', volumeQuote: '0', swapCount: 1,
+  });
+  assert.equal(mapped.marketCapAvailable, true);
+  assert.equal(mapped.supply, 800_000_000);
 });
 
 test('maps canonical windowed stats into pool header metrics', () => {

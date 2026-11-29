@@ -254,6 +254,15 @@ export const bondingCurveLaunchAbi = [
 export const launchpadRegistryAbi = [
   {
     type: 'event',
+    name: 'LaunchpadFeeRecipientUpdated',
+    inputs: [
+      { name: 'launchpadId', type: 'uint256', indexed: true },
+      { name: 'previousRecipient', type: 'address', indexed: true },
+      { name: 'recipient', type: 'address', indexed: true },
+    ],
+  },
+  {
+    type: 'event',
     name: 'LaunchpadStatusUpdated',
     inputs: [
       { name: 'launchpadId', type: 'uint256', indexed: true },
@@ -334,6 +343,235 @@ export const launchpadRegistryAbi = [
     stateMutability: 'view',
     inputs: [{ name: 'launchpadId', type: 'uint256' }],
     outputs: [{ name: '', type: 'address[]' }],
+  },
+] as const;
+
+export const launchpadRevenueVaultFactoryAbi = [
+  {
+    type: 'event',
+    name: 'RevenueVaultCreated',
+    inputs: [
+      { name: 'launchpadId', type: 'uint256', indexed: true },
+      { name: 'vault', type: 'address', indexed: true },
+      { name: 'owner', type: 'address', indexed: true },
+      { name: 'quoteToken', type: 'address', indexed: false },
+      { name: 'minimumOwnerShares', type: 'uint256', indexed: false },
+    ],
+  },
+  {
+    type: 'function',
+    name: 'predictRevenueVault',
+    stateMutability: 'view',
+    inputs: [
+      { name: 'launchpadId', type: 'uint256' },
+      { name: 'shareSymbol', type: 'string' },
+      { name: 'minimumOwnerBps', type: 'uint16' },
+    ],
+    outputs: [{ name: 'predicted', type: 'address' }],
+  },
+  {
+    type: 'function',
+    name: 'createRevenueVault',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'launchpadId', type: 'uint256' },
+      { name: 'shareSymbol', type: 'string' },
+      { name: 'minimumOwnerBps', type: 'uint16' },
+    ],
+    outputs: [{ name: 'vault', type: 'address' }],
+  },
+  {
+    type: 'function',
+    name: 'vaultByLaunchpad',
+    stateMutability: 'view',
+    inputs: [{ name: 'launchpadId', type: 'uint256' }],
+    outputs: [{ name: 'vault', type: 'address' }],
+  },
+  {
+    type: 'function',
+    name: 'isVault',
+    stateMutability: 'view',
+    inputs: [{ name: 'vault', type: 'address' }],
+    outputs: [{ name: 'valid', type: 'bool' }],
+  },
+] as const;
+
+export const launchpadRevenueVaultAbi = [
+  {
+    type: 'function',
+    name: 'minimumOwnerShares',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+  {
+    type: 'event',
+    name: 'Transfer',
+    inputs: [
+      { name: 'from', type: 'address', indexed: true },
+      { name: 'to', type: 'address', indexed: true },
+      { name: 'amount', type: 'uint256', indexed: false },
+    ],
+  },
+  {
+    type: 'function',
+    name: 'approve',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'spender', type: 'address' },
+      { name: 'amount', type: 'uint256' },
+    ],
+    outputs: [{ name: '', type: 'bool' }],
+  },
+  {
+    type: 'function',
+    name: 'transfer',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'recipient', type: 'address' },
+      { name: 'amount', type: 'uint256' },
+    ],
+    outputs: [{ name: '', type: 'bool' }],
+  },
+  {
+    type: 'event',
+    name: 'RevenueSynced',
+    inputs: [
+      { name: 'token', type: 'address', indexed: true },
+      { name: 'amount', type: 'uint256', indexed: false },
+      { name: 'revenuePerShare', type: 'uint256', indexed: false },
+    ],
+  },
+  {
+    type: 'event',
+    name: 'RevenueClaimed',
+    inputs: [
+      { name: 'account', type: 'address', indexed: true },
+      { name: 'token', type: 'address', indexed: true },
+      { name: 'amount', type: 'uint256', indexed: false },
+    ],
+  },
+  {
+    type: 'event',
+    name: 'SaleConfigured',
+    inputs: [
+      { name: 'shares', type: 'uint256', indexed: false },
+      { name: 'pricePerShare', type: 'uint256', indexed: false },
+      { name: 'deadline', type: 'uint48', indexed: false },
+    ],
+  },
+  {
+    type: 'event',
+    name: 'SaleCancelled',
+    inputs: [{ name: 'returnedShares', type: 'uint256', indexed: false }],
+  },
+  {
+    type: 'event',
+    name: 'SharesPurchased',
+    inputs: [
+      { name: 'buyer', type: 'address', indexed: true },
+      { name: 'shares', type: 'uint256', indexed: false },
+      { name: 'quotePaid', type: 'uint256', indexed: false },
+    ],
+  },
+  {
+    type: 'function',
+    name: 'configureSale',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'shares', type: 'uint256' },
+      { name: 'pricePerShare', type: 'uint256' },
+      { name: 'deadline', type: 'uint48' },
+    ],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'cancelSale',
+    stateMutability: 'nonpayable',
+    inputs: [],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'buyShares',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'shares', type: 'uint256' },
+      { name: 'maximumQuote', type: 'uint256' },
+      { name: 'recipient', type: 'address' },
+    ],
+    outputs: [{ name: 'quotePaid', type: 'uint256' }],
+  },
+  {
+    type: 'function',
+    name: 'syncRevenue',
+    stateMutability: 'nonpayable',
+    inputs: [],
+    outputs: [{ name: 'received', type: 'uint256' }],
+  },
+  {
+    type: 'function',
+    name: 'claimRevenue',
+    stateMutability: 'nonpayable',
+    inputs: [{ name: 'recipient', type: 'address' }],
+    outputs: [{ name: 'amount', type: 'uint256' }],
+  },
+  {
+    type: 'function',
+    name: 'claimableRevenue',
+    stateMutability: 'view',
+    inputs: [{ name: 'account', type: 'address' }],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+  {
+    type: 'function',
+    name: 'balanceOf',
+    stateMutability: 'view',
+    inputs: [{ name: 'account', type: 'address' }],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+  {
+    type: 'function',
+    name: 'saleSharesRemaining',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+  {
+    type: 'function',
+    name: 'salePricePerShare',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+  {
+    type: 'function',
+    name: 'saleDeadline',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint48' }],
+  },
+  {
+    type: 'function',
+    name: 'totalRevenueReceived',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+  {
+    type: 'function',
+    name: 'totalRevenueClaimed',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+  {
+    type: 'function',
+    name: 'ownerLockedUntil',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint48' }],
   },
 ] as const;
 

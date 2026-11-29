@@ -48,6 +48,7 @@ interface ChartToolbarProps {
   source: 'combined' | 'pool' | 'reference';
   onSourceChange: (source: 'combined' | 'pool' | 'reference') => void;
   referenceAvailable: boolean;
+  onResetZoom: () => void;
 }
 
 const sourceOptions = [
@@ -70,6 +71,7 @@ export function ChartToolbar({
   source,
   onSourceChange,
   referenceAvailable,
+  onResetZoom,
 }: ChartToolbarProps) {
   return (
     <div className="grid grid-cols-2 items-center gap-2 py-3 sm:flex sm:flex-wrap">
@@ -110,6 +112,13 @@ export function ChartToolbar({
         onChange={value => onShowBinsChange(value === 'on')}
         className="w-full sm:w-auto"
       />
+      <button
+        type="button"
+        onClick={onResetZoom}
+        className="t-label min-h-10 border border-line bg-panel-2 px-3 text-muted transition hover:border-fg/40 hover:text-fg"
+      >
+        Reset zoom
+      </button>
       <p className="t-label ml-auto hidden text-[0.6875rem] text-faint lg:block">
         Drag to pan · scroll or pinch to zoom
       </p>

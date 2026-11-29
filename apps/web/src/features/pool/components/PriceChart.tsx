@@ -6,7 +6,7 @@ import {
   type IPriceLine,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Avatar } from '@/components/ui/Avatar';
 import { CandlestickChart } from '@/components/ui/icons';
@@ -37,6 +37,7 @@ interface PriceChartProps {
   onRangeChange?: (bound: 'minPct' | 'maxPct', value: number) => void;
   callouts: readonly Callout[];
   showCallouts: boolean;
+  resetViewKey?: number;
   className?: string;
 }
 
@@ -72,6 +73,7 @@ export function PriceChart({
   onRangeChange,
   callouts,
   showCallouts,
+  resetViewKey = 0,
   className,
 }: PriceChartProps) {
   const { containerRef, handles } = useLightweightChart();
@@ -80,6 +82,7 @@ export function PriceChart({
   const [avatarMarkers, setAvatarMarkers] = useState<
     readonly { callout: Callout; x: number; y: number }[]
   >([]);
+  const fittedViewKey = useRef<string | null>(null);
   const hasCandles = candles.length > 0;
 
   const convert = (priceUsd: number) => toUnit(priceUsd, unit, pool);
@@ -128,10 +131,19 @@ export function PriceChart({
     );
   }, [handles, candles, times, unit, pool.supply]);
 
-  // Fit the whole series when the interval changes; keep the user's zoom otherwise.
+  // Fit once for a new pair/interval. Live candle updates must preserve the user's zoom.
   useEffect(() => {
-    handles?.chart.timeScale().fitContent();
-  }, [handles, times]);
+    if (!handles || times.length === 0) return;
+    const key = `${pool.chain}:${pool.address}:${intervalSeconds}`;
+    if (fittedViewKey.current === key) return;
+    handles.chart.timeScale().fitContent();
+    fittedViewKey.current = key;
+  }, [handles, intervalSeconds, pool.address, pool.chain, times.length]);
+
+  useEffect(() => {
+    if (!handles || times.length === 0 || resetViewKey === 0) return;
+    handles.chart.timeScale().fitContent();
+  }, [handles, resetViewKey, times.length]);
 
   // Lightweight Charts markers cannot render images, so canonical X avatars are
   // projected into a DOM overlay and kept aligned while the user pans or zooms.

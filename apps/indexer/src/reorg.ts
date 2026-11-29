@@ -251,6 +251,10 @@ export async function ensureCanonicalCursor(
     where: { chainId, canonical: true, blockNumber: { gt: commonBlock } },
     select: { poolId: true, timestamp: true },
   });
+  const affectedRevenueVaults = await prisma.launchpadRevenueVault.findMany({
+    where: { chainId, canonical: true, blockNumber: { gt: commonBlock } },
+    select: { launchpadId: true, previousFeeRecipient: true },
+  });
   const affectedPositionIds = [...new Set(affectedEvents.map(event => event.positionId))];
   const restorablePositions = await prisma.position.findMany({
     where: {
@@ -315,6 +319,10 @@ export async function ensureCanonicalCursor(
       where: { chainId, canonical: true, blockNumber: { gt: commonBlock } },
       data: { canonical: false },
     });
+    await transaction.femBuybackEvent.updateMany({
+      where: { chainId, canonical: true, blockNumber: { gt: commonBlock } },
+      data: { canonical: false },
+    });
     await transaction.positionShareCheckpoint.updateMany({
       where: { chainId, canonical: true, blockNumber: { gt: commonBlock } },
       data: { canonical: false },
@@ -373,6 +381,20 @@ export async function ensureCanonicalCursor(
       where: { chainId, canonical: true, blockNumber: { gt: commonBlock } },
       data: { canonical: false },
     });
+    await transaction.launchpadShareEvent.updateMany({
+      where: { chainId, canonical: true, blockNumber: { gt: commonBlock } },
+      data: { canonical: false },
+    });
+    await transaction.launchpadRevenueVault.updateMany({
+      where: { chainId, canonical: true, blockNumber: { gt: commonBlock } },
+      data: { canonical: false },
+    });
+    for (const vault of affectedRevenueVaults) {
+      await transaction.launchpad.updateMany({
+        where: { chainId, launchpadId: vault.launchpadId, canonical: true },
+        data: { feeRecipient: vault.previousFeeRecipient },
+      });
+    }
     await transaction.curveTrade.updateMany({
       where: { chainId, canonical: true, blockNumber: { gt: commonBlock } },
       data: { canonical: false },
@@ -410,6 +432,82 @@ export async function ensureCanonicalCursor(
       where: { chainId, canonical: true, blockNumber: { gt: commonBlock } },
       data: { canonical: false },
     });
+    // Share balances and sale/revenue totals are projections. Rebuild them
+    // from the surviving canonical event stream instead of attempting to
+    // reverse individual events from an orphaned branch.
+    const survivingRevenueVaults = await transaction.launchpadRevenueVault.findMany({
+      where: { chainId, canonical: true },
+      select: { address: true, owner: true },
+    });
+    await transaction.launchpadShareBalance.deleteMany({ where: { chainId } });
+    for (const vault of survivingRevenueVaults) {
+      const events = await transaction.launchpadShareEvent.findMany({
+        where: { chainId, vaultAddress: vault.address, canonical: true },
+        orderBy: [{ blockNumber: 'asc' }, { logIndex: 'asc' }],
+      });
+      const balances = new Map<string, bigint>();
+      let saleSharesRemaining = 0n;
+      let salePricePerShare = 0n;
+      let saleDeadline: Date | null = null;
+      let ownerLockedUntil: Date | null = null;
+      let totalRevenueReceived = 0n;
+      let totalRevenueClaimed = 0n;
+      let outsideHolders = false;
+      for (const event of events) {
+        if (event.eventType === 'transfer' && event.shares !== null) {
+          const shares = BigInt(event.shares.toFixed(0));
+          if (event.from && event.from !== '0x0000000000000000000000000000000000000000') {
+            balances.set(event.from, (balances.get(event.from) ?? 0n) - shares);
+          }
+          if (event.to && event.to !== '0x0000000000000000000000000000000000000000') {
+            balances.set(event.to, (balances.get(event.to) ?? 0n) + shares);
+            if (event.to !== vault.owner && event.to !== vault.address) outsideHolders = true;
+          }
+        } else if (event.eventType === 'sale_configured') {
+          saleSharesRemaining = BigInt(event.shares?.toFixed(0) ?? '0');
+          salePricePerShare = BigInt(event.quoteAmount?.toFixed(0) ?? '0');
+          saleDeadline = event.deadline;
+        } else if (event.eventType === 'sale_cancelled') {
+          saleSharesRemaining = 0n;
+          salePricePerShare = 0n;
+          saleDeadline = null;
+        } else if (event.eventType === 'purchase') {
+          const purchased = BigInt(event.shares?.toFixed(0) ?? '0');
+          saleSharesRemaining =
+            saleSharesRemaining > purchased ? saleSharesRemaining - purchased : 0n;
+          ownerLockedUntil = new Date(event.timestamp.getTime() + 30 * 24 * 60 * 60 * 1_000);
+          outsideHolders = true;
+        } else if (event.eventType === 'revenue_synced') {
+          totalRevenueReceived += BigInt(event.quoteAmount?.toFixed(0) ?? '0');
+        } else if (event.eventType === 'revenue_claimed') {
+          totalRevenueClaimed += BigInt(event.quoteAmount?.toFixed(0) ?? '0');
+        }
+      }
+      for (const [account, balance] of balances) {
+        if (balance <= 0n) continue;
+        await transaction.launchpadShareBalance.create({
+          data: {
+            chainId,
+            vaultAddress: vault.address,
+            account,
+            balance: balance.toString(),
+            blockNumber: commonBlock,
+          },
+        });
+      }
+      await transaction.launchpadRevenueVault.update({
+        where: { chainId_address: { chainId, address: vault.address } },
+        data: {
+          saleSharesRemaining: saleSharesRemaining.toString(),
+          salePricePerShare: salePricePerShare.toString(),
+          saleDeadline,
+          ownerLockedUntil,
+          totalRevenueReceived: totalRevenueReceived.toString(),
+          totalRevenueClaimed: totalRevenueClaimed.toString(),
+          outsideHolders,
+        },
+      });
+    }
     const survivingLaunchpads = await transaction.launchpad.findMany({
       where: { chainId, canonical: true },
       select: { launchpadId: true },

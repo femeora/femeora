@@ -3,12 +3,15 @@ pragma solidity 0.8.26;
 
 import {ProtocolAccess} from "../access/ProtocolAccess.sol";
 import {UUPSUpgradeable} from "../proxy/UUPSUpgradeable.sol";
+import {ILaunchpadRevenueVault} from "./ILaunchpadRevenueVault.sol";
+import {ILaunchpadRevenueVaultFactory} from "./ILaunchpadRevenueVaultFactory.sol";
 import {LaunchTypes} from "./LaunchTypes.sol";
 
 contract LaunchpadRegistry is ProtocolAccess, UUPSUpgradeable {
     error InvalidLaunchpad();
     error LaunchpadExists();
     error SlugUnavailable();
+    error UnauthorizedRevenueVault();
 
     uint256 public nextLaunchpadId;
     mapping(uint256 launchpadId => LaunchTypes.Launchpad launchpad) private _launchpads;
@@ -16,11 +19,18 @@ contract LaunchpadRegistry is ProtocolAccess, UUPSUpgradeable {
     mapping(address owner => uint256[] launchpadIds) private _ownedLaunchpads;
     mapping(uint256 launchpadId => address[] admins) private _launchpadAdmins;
     mapping(uint256 launchpadId => mapping(address account => bool enabled)) private _isLaunchpadAdmin;
+    // Appended storage for proxy-safe F3 activation. Never reorder existing fields.
+    address public revenueVaultFactory;
+    mapping(uint256 launchpadId => address vault) public revenueVaultByLaunchpad;
 
     event LaunchpadRegistered(
         uint256 indexed launchpadId, address indexed owner, bytes32 indexed slugHash, string slug
     );
     event LaunchpadStatusUpdated(uint256 indexed launchpadId, bool active);
+    event RevenueVaultFactoryUpdated(address indexed previousFactory, address indexed factory);
+    event LaunchpadFeeRecipientUpdated(
+        uint256 indexed launchpadId, address indexed previousRecipient, address indexed recipient
+    );
 
     constructor() {
         _disableInitializers();
@@ -63,6 +73,30 @@ contract LaunchpadRegistry is ProtocolAccess, UUPSUpgradeable {
         if (_launchpads[launchpadId].owner == address(0)) revert InvalidLaunchpad();
         _launchpads[launchpadId].active = active;
         emit LaunchpadStatusUpdated(launchpadId, active);
+    }
+
+    function setRevenueVaultFactory(address factory) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (factory == address(0) || factory.code.length == 0) revert UnauthorizedRevenueVault();
+        address previous = revenueVaultFactory;
+        revenueVaultFactory = factory;
+        emit RevenueVaultFactoryUpdated(previous, factory);
+    }
+
+    function activateRevenueVault(uint256 launchpadId, address expectedOwner, address vault) external {
+        if (msg.sender != revenueVaultFactory || vault == address(0)) revert UnauthorizedRevenueVault();
+        LaunchTypes.Launchpad storage record = _launchpads[launchpadId];
+        if (
+            record.owner == address(0) || record.owner != expectedOwner
+                || !ILaunchpadRevenueVaultFactory(msg.sender).isVault(vault)
+                || ILaunchpadRevenueVault(vault).launchpadId() != launchpadId
+                || ILaunchpadRevenueVault(vault).launchpadOwner() != record.owner
+        ) revert UnauthorizedRevenueVault();
+        address previous = record.feeRecipient;
+        address previousVault = revenueVaultByLaunchpad[launchpadId];
+        if (previousVault != address(0)) revert UnauthorizedRevenueVault();
+        revenueVaultByLaunchpad[launchpadId] = vault;
+        record.feeRecipient = vault;
+        emit LaunchpadFeeRecipientUpdated(launchpadId, previous, vault);
     }
 
     function launchpad(uint256 launchpadId) external view returns (LaunchTypes.Launchpad memory result) {

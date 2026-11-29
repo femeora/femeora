@@ -50,6 +50,7 @@ contract LaunchFactory is ProtocolAccess, UUPSUpgradeable {
         string metadataURI,
         uint256 totalSupply
     );
+    event ProtocolFeeRecipientUpdated(address indexed previousRecipient, address indexed recipient);
 
     constructor() {
         _disableInitializers();
@@ -149,6 +150,15 @@ contract LaunchFactory is ProtocolAccess, UUPSUpgradeable {
         launches[launchId] = LaunchRecord(launchpadId, msg.sender, token, curve, uint48(block.timestamp));
         launchByToken[token] = launchId;
         emit TokenLaunched(launchId, launchpadId, msg.sender, token, curve, name, symbol, metadataURI, totalSupply);
+    }
+
+    /// @notice Updates only future launch curves. Existing curves retain their
+    /// immutable recipient, matching the protocol's published migration rule.
+    function setProtocolFeeRecipient(address recipient) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (recipient == address(0)) revert InvalidLaunch();
+        address previous = protocolFeeRecipient;
+        protocolFeeRecipient = recipient;
+        emit ProtocolFeeRecipientUpdated(previous, recipient);
     }
 
     function _reserveProtectedIdentity(bytes32 nameHash, bytes32 symbolHash, address creator) private {

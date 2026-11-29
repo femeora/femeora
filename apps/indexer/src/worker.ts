@@ -5,10 +5,12 @@ import type { IndexerEnvironment } from '@fomeora/env';
 import { backfillPoolRegistry } from './backfill.js';
 import { createIndexerClient, type IndexerClient, verifyIndexerChain } from './chain-client.js';
 import { refreshExternalReferenceCandles } from './external-reference.js';
+import { refreshAssetTotalSupplies } from './asset-supply-refresh.js';
 import { reconcilePositionAccounting } from './position-accounting.js';
 import { refreshReferenceCandles } from './reference-prices.js';
 import { rollupLaunchpadReputation } from './reputation-rollup.js';
 import { rollupUserStats } from './stats-rollup.js';
+import { refreshSelfTailFundingFlags } from './self-tail-detection.js';
 import { refreshPoolReserveSnapshots, refreshPositionValues } from './value-refresh.js';
 
 const MAX_RETRY_DELAY_MS = 60_000;
@@ -27,6 +29,8 @@ export interface IndexerCycleResult {
   readonly swaps: number;
   readonly positionEvents: number;
   readonly tailRewards: number;
+  readonly launchpadShareEvents: number;
+  readonly femBuybackEvents: number;
   readonly valuePools: number;
   readonly valuePositions: number;
   readonly reservePools: number;
@@ -81,6 +85,7 @@ export async function runIndexerCycle(
       throw new Error(code === 'INDEXER_CYCLE_FAILED' ? 'INDEXER_BACKFILL_FAILED' : code);
     }
   );
+  await refreshAssetTotalSupplies(client, chain.chainId).catch(() => 0);
   await reconcilePositionAccounting(chain.chainId).catch(error => {
     const code = safeIndexerErrorCode(error);
     throw new Error(code === 'INDEXER_CYCLE_FAILED' ? 'POSITION_ACCOUNTING_FAILED' : code);
@@ -154,6 +159,13 @@ export async function runIndexerCycle(
     const code = safeIndexerErrorCode(error);
     throw new Error(code === 'INDEXER_CYCLE_FAILED' ? 'LAUNCHPAD_REPUTATION_ROLLUP_FAILED' : code);
   });
+  // Funding history is an anti-shill signal, never a canonical indexing dependency.
+  // Keep pool, swap and position indexing healthy if the history provider is unavailable.
+  await refreshSelfTailFundingFlags({
+    chainId: chain.chainId,
+    rpcUrl: environment.FUNDING_HISTORY_RPC_URL,
+    quoteToken: environment.QUOTE_TOKEN_ADDRESS,
+  }).catch(() => ({ checked: 0, flagged: 0 }));
   return {
     chainId: chain.chainId,
     fromBlock: backfill.fromBlock,
@@ -168,6 +180,8 @@ export async function runIndexerCycle(
     swaps: backfill.swapsProjected,
     positionEvents: backfill.positionEventsProjected,
     tailRewards: backfill.tailRewardsProjected,
+    launchpadShareEvents: backfill.launchpadShareEventsProjected,
+    femBuybackEvents: backfill.femBuybackEventsProjected,
     valuePools: valueRefresh.pools,
     valuePositions: valueRefresh.positions,
     reservePools: reserveRefresh.pools,

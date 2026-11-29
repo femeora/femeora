@@ -23,6 +23,7 @@ export const AntiShillBadgeSchema = z.object({
   hasOppositeSide: z.boolean().nullable(), // Caller holds opposite-side liquidity >= 50%
   isDevOrTopHolder: z.boolean().nullable(),
   isFreshWallet: z.boolean().nullable(), // Linked wallet age < 7 days
+  selfTailDetected: z.boolean().default(false),
   inRangePercentage: z.number().min(0).max(100),
   heldDurationSeconds: z.number().nonnegative(),
 });

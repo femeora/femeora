@@ -99,6 +99,7 @@ export const calloutInclude = {
       chainId: true,
       positionId: true,
       tailerWallet: true,
+      selfTail: true,
     },
   },
   _count: { select: { likes: true, reposts: true, tails: true, views: true } },
@@ -117,6 +118,7 @@ export interface CalloutTailStats {
   tailedValueQuote: string;
   rewardsActive: boolean;
   rewards: readonly { token: string; amount: string }[];
+  selfTailDetected: boolean;
 }
 
 const anonymousViewer: CalloutViewerState = { liked: false, reposted: false, following: false };
@@ -170,10 +172,12 @@ export async function resolveCalloutTailStats(
   callouts: readonly CalloutView[]
 ): Promise<Map<string, CalloutTailStats>> {
   const keys = callouts.flatMap(callout =>
-    callout.tails.map(tail => ({
-      chainId: tail.chainId,
-      id: tail.positionId,
-    }))
+    callout.tails
+      .filter(tail => !tail.selfTail)
+      .map(tail => ({
+        chainId: tail.chainId,
+        id: tail.positionId,
+      }))
   );
   const sourceKeys = callouts.map(callout => ({
     chainId: callout.chainId,
@@ -204,26 +208,33 @@ export async function resolveCalloutTailStats(
   for (const reward of rewardRows) {
     const key = `${reward.chainId}:${reward.referrerPositionId.toString()}`;
     const byToken = rewardsBySource.get(key) ?? new Map<string, Prisma.Decimal>();
-    byToken.set(reward.token, (byToken.get(reward.token) ?? new Prisma.Decimal(0)).add(reward.rewardAmount));
+    byToken.set(
+      reward.token,
+      (byToken.get(reward.token) ?? new Prisma.Decimal(0)).add(reward.rewardAmount)
+    );
     rewardsBySource.set(key, byToken);
   }
   const rewardsActive = rewardEventCount > 0;
   return new Map(
     callouts.map(callout => {
-      const tailedValue = callout.tails.reduce(
+      const socialTails = callout.tails.filter(tail => !tail.selfTail);
+      const tailedValue = socialTails.reduce(
         (sum, tail) =>
           sum.add(valueByPosition.get(`${tail.chainId}:${tail.positionId.toString()}`) ?? 0),
         new Prisma.Decimal(0)
       );
-      const rewards = [...(rewardsBySource.get(`${callout.chainId}:${callout.position.id.toString()}`) ?? new Map())]
-        .map(([token, amount]) => ({ token, amount: amount.toFixed(0) }));
+      const rewards = [
+        ...(rewardsBySource.get(`${callout.chainId}:${callout.position.id.toString()}`) ??
+          new Map()),
+      ].map(([token, amount]) => ({ token, amount: amount.toFixed(0) }));
       return [
         callout.id,
         {
-          tails: callout.tails.length,
+          tails: socialTails.length,
           tailedValueQuote: tailedValue.toFixed(),
           rewardsActive,
           rewards,
+          selfTailDetected: callout.tails.some(tail => tail.selfTail),
         },
       ];
     })
@@ -283,6 +294,8 @@ export function serializeCallout(
       hasOppositeSide: callout.hasOppositeSide,
       isDevOrTopHolder: callout.isDevOrTopHolder,
       isFreshWallet: callout.isFreshWallet,
+      selfTailDetected:
+        tailStats?.selfTailDetected ?? (callout.tails ?? []).some(tail => tail.selfTail),
       inRangePercentage,
       heldDurationSeconds: callout.position.openSeconds.toString(),
     },

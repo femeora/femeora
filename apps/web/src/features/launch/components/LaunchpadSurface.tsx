@@ -7,7 +7,7 @@ import {
   type ApiLaunch,
   type ApiLaunchpadDetail,
 } from '@fomeora/types';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { formatUnits } from 'viem';
 
 import { TxButton } from '@/features/pool/components/TxButton';
@@ -20,10 +20,12 @@ import { useApiResource } from '@/lib/api/useApiResource';
 
 import { LaunchCard } from './LaunchCard';
 import { LaunchTokenForm } from './LaunchTokenForm';
+import { LaunchpadShares } from './LaunchpadShares';
 import { ReputationBadge } from './ReputationBadge';
 
 export function LaunchpadSurface({ initial }: { initial: ApiLaunchpadDetail }) {
   const wallet = useWallet();
+  const [activeTab, setActiveTab] = useState<'overview' | 'shares'>('overview');
   const resource = useApiResource(
     `/v1/launchpads/${encodeURIComponent(initial.slug)}`,
     ApiLaunchpadDetailSchema,
@@ -125,111 +127,140 @@ export function LaunchpadSurface({ initial }: { initial: ApiLaunchpadDetail }) {
           </span>
         </div>
       </header>
-      {pad.active ? (
-        <div className="mt-5 flex justify-end">
-          <LaunchTokenForm
-            launchpadId={pad.id}
-            launchpadSlug={pad.slug}
-            curveTokenSupplyRaw={pad.curveTokenSupplyRaw}
-            protectionEnabled={pad.protection.enabled}
-            devBuyCapPips={pad.protection.devBuyCapPips}
-            xRequired={pad.protection.xRequired}
+      <div className="mt-4">
+        <p className="t-label text-faint">Historical</p>
+        <dl className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Metric
+            label={`Volume · ${quoteSymbol}`}
+            value={formatRaw(pad.dashboard.volumeQuoteRaw)}
           />
-        </div>
-      ) : null}
-      <dl className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Metric label="Launches" value={String(pad.dashboard.launches)} />
-        <Metric label="Live curves" value={String(pad.dashboard.liveCurves)} />
-        <Metric label="Graduations" value={String(pad.dashboard.graduations)} />
-        <Metric
-          label="Graduation rate"
-          value={
-            pad.dashboard.launches === 0
-              ? '0%'
-              : `${((pad.dashboard.graduations / pad.dashboard.launches) * 100).toFixed(1)}%`
-          }
-        />
-        <Metric label="Trade fee" value={`${pad.tradeFeePips / 10_000}%`} />
-        <Metric
-          label={`Curve volume · ${quoteSymbol}`}
-          value={formatRaw(pad.dashboard.volumeQuoteRaw)}
-        />
-        <Metric
-          label={`Creator revenue · ${quoteSymbol}`}
-          value={formatRaw(pad.dashboard.creatorRevenueRaw)}
-        />
-        <Metric
-          label={`Launchpad revenue · ${quoteSymbol}`}
-          value={formatRaw(pad.dashboard.launchpadRevenueRaw)}
-        />
-        <Metric
-          label={`Protocol revenue · ${quoteSymbol}`}
-          value={formatRaw(pad.dashboard.protocolRevenueRaw)}
-        />
-      </dl>
-      {pad.dashboard.revenueByToken.length ? (
-        <div className="glass mt-4 overflow-x-auto p-4">
-          <p className="t-label text-faint">Revenue by token</p>
-          <table className="mt-3 w-full min-w-[620px] text-left font-mono text-sm">
-            <thead className="text-faint">
-              <tr>
-                <th className="pb-2 font-normal">Token</th>
-                <th className="pb-2 font-normal">Creator</th>
-                <th className="pb-2 font-normal">Launchpad</th>
-                <th className="pb-2 font-normal">Protocol</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pad.dashboard.revenueByToken.map(row => {
-                const asset = assetsByAddress.get(row.token.toLowerCase());
-                const decimals = asset?.decimals ?? 18;
-                return (
-                  <tr key={row.token} className="border-t border-line">
-                    <td className="py-2">
-                      {asset?.symbol ?? `${row.token.slice(0, 8)}…${row.token.slice(-4)}`}
-                    </td>
-                    <td className="py-2">{formatRaw(row.creatorRaw, decimals)}</td>
-                    <td className="py-2">{formatRaw(row.launchpadRaw, decimals)}</td>
-                    <td className="py-2">{formatRaw(row.protocolRaw, decimals)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
-      <div className="mt-10 flex items-end justify-between border-b border-line pb-3">
-        <div>
-          <p className="t-label text-up">Launchpad feed</p>
-          <h2 className="mt-1 text-xl font-medium">Tokens and graduations</h2>
-        </div>
-        <p className="t-label text-muted">{pad.launches.length} launches</p>
+          <Metric
+            label={`Launchpad revenue · ${quoteSymbol}`}
+            value={formatRaw(pad.dashboard.launchpadRevenueRaw)}
+          />
+          <Metric label="Tokens launched" value={String(pad.dashboard.launches)} />
+          <Metric label="Graduated" value={String(pad.dashboard.graduations)} />
+        </dl>
       </div>
-      {pad.launches.length ? (
-        <ul className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {pad.launches.map(launch => (
-            <li key={launch.id}>
-              <LaunchCard launch={launch} />
-              {launch.status === 'graduated' ? (
-                <div className="mt-2">
-                  <TxButton
-                    label="Distribute accrued Launch LP fees"
-                    error={null}
-                    onExecute={() => distributeLaunchFees(launch)}
-                    pendingLabel="Distributing Launch LP fees…"
-                  />
-                </div>
-              ) : null}
-            </li>
-          ))}
-        </ul>
+      <div className="mt-5 flex border-b border-line" role="tablist" aria-label="Launchpad view">
+        {(['overview', 'shares'] as const).map(tab => (
+          <button
+            key={tab}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab}
+            className={`border-b-2 px-4 py-3 text-sm capitalize ${
+              activeTab === tab
+                ? 'border-fg text-fg'
+                : 'border-transparent text-muted hover:text-fg'
+            }`}
+            onClick={() => setActiveTab(tab)}
+          >
+            {tab}
+          </button>
+        ))}
+      </div>
+      {activeTab === 'shares' ? (
+        <LaunchpadShares launchpadId={pad.id} launchpadName={pad.name} owner={pad.owner} />
       ) : (
-        <div className="glass mt-4 p-8 text-center">
-          <h3 className="text-lg font-medium">No tokens launched yet.</h3>
-          <p className="mt-2 text-muted">
-            The first confirmed token launch will appear here and in the global feed.
-          </p>
-        </div>
+        <>
+          {pad.active ? (
+            <div className="mt-5 flex justify-end">
+              <LaunchTokenForm
+                launchpadId={pad.id}
+                launchpadSlug={pad.slug}
+                curveTokenSupplyRaw={pad.curveTokenSupplyRaw}
+                protectionEnabled={pad.protection.enabled}
+                devBuyCapPips={pad.protection.devBuyCapPips}
+                xRequired={pad.protection.xRequired}
+              />
+            </div>
+          ) : null}
+          <dl className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Metric label="Live curves" value={String(pad.dashboard.liveCurves)} />
+            <Metric
+              label="Graduation rate"
+              value={
+                pad.dashboard.launches === 0
+                  ? '0%'
+                  : `${((pad.dashboard.graduations / pad.dashboard.launches) * 100).toFixed(1)}%`
+              }
+            />
+            <Metric label="Trade fee" value={`${pad.tradeFeePips / 10_000}%`} />
+            <Metric
+              label={`Creator revenue · ${quoteSymbol}`}
+              value={formatRaw(pad.dashboard.creatorRevenueRaw)}
+            />
+            <Metric
+              label={`Protocol revenue · ${quoteSymbol}`}
+              value={formatRaw(pad.dashboard.protocolRevenueRaw)}
+            />
+          </dl>
+          {pad.dashboard.revenueByToken.length ? (
+            <div className="glass mt-4 overflow-x-auto p-4">
+              <p className="t-label text-faint">Revenue by token</p>
+              <table className="mt-3 w-full min-w-[620px] text-left font-mono text-sm">
+                <thead className="text-faint">
+                  <tr>
+                    <th className="pb-2 font-normal">Token</th>
+                    <th className="pb-2 font-normal">Creator</th>
+                    <th className="pb-2 font-normal">Launchpad</th>
+                    <th className="pb-2 font-normal">Protocol</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pad.dashboard.revenueByToken.map(row => {
+                    const asset = assetsByAddress.get(row.token.toLowerCase());
+                    const decimals = asset?.decimals ?? 18;
+                    return (
+                      <tr key={row.token} className="border-t border-line">
+                        <td className="py-2">
+                          {asset?.symbol ?? `${row.token.slice(0, 8)}…${row.token.slice(-4)}`}
+                        </td>
+                        <td className="py-2">{formatRaw(row.creatorRaw, decimals)}</td>
+                        <td className="py-2">{formatRaw(row.launchpadRaw, decimals)}</td>
+                        <td className="py-2">{formatRaw(row.protocolRaw, decimals)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+          <div className="mt-10 flex items-end justify-between border-b border-line pb-3">
+            <div>
+              <p className="t-label text-up">Launchpad feed</p>
+              <h2 className="mt-1 text-xl font-medium">Tokens and graduations</h2>
+            </div>
+            <p className="t-label text-muted">{pad.launches.length} launches</p>
+          </div>
+          {pad.launches.length ? (
+            <ul className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {pad.launches.map(launch => (
+                <li key={launch.id}>
+                  <LaunchCard launch={launch} />
+                  {launch.status === 'graduated' ? (
+                    <div className="mt-2">
+                      <TxButton
+                        label="Distribute accrued Launch LP fees"
+                        error={null}
+                        onExecute={() => distributeLaunchFees(launch)}
+                        pendingLabel="Distributing Launch LP fees…"
+                      />
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="glass mt-4 p-8 text-center">
+              <h3 className="text-lg font-medium">No tokens launched yet.</h3>
+              <p className="mt-2 text-muted">
+                The first confirmed token launch will appear here and in the global feed.
+              </p>
+            </div>
+          )}
+        </>
       )}
     </section>
   );

@@ -14,6 +14,104 @@ const Transaction = z.object({
     .optional(),
 });
 
+export const ApiLaunchpadSharesSchema = z.object({
+  launchpadId: Integer,
+  enabled: z.boolean(),
+  notice: z.string(),
+  vault: z
+    .object({
+      address: Address,
+      owner: Address,
+      quoteToken: Address,
+      quoteSymbol: z.string(),
+      quoteDecimals: z.number().int().nonnegative(),
+      quoteLogoUrl: z.string().url().nullable(),
+      totalSharesRaw: Integer,
+      minimumOwnerSharesRaw: Integer,
+      sale: z.object({
+        sharesRemainingRaw: Integer,
+        pricePerShareRaw: Integer,
+        pricePerShare: Decimal,
+        deadline: z.string().datetime().nullable(),
+      }),
+      ownerLockedUntil: z.string().datetime().nullable(),
+      totalRevenueReceivedRaw: Integer,
+      totalRevenueClaimedRaw: Integer,
+      holderCount: z.number().int().nonnegative(),
+      holders: z.array(z.object({ account: Address, balanceRaw: Integer })),
+      viewer: z.object({ balanceRaw: Integer, claimableRaw: Integer, claimable: Decimal }),
+    })
+    .nullable(),
+});
+export type ApiLaunchpadShares = z.infer<typeof ApiLaunchpadSharesSchema>;
+
+export const ApiLaunchpadSharePortfolioSchema = z.object({
+  data: z.array(
+    z.object({
+      launchpadId: Integer,
+      launchpadName: z.string(),
+      launchpadSlug: z.string(),
+      launchpadLogoUrl: z.string().url().nullable(),
+      vault: Address,
+      quoteToken: Address,
+      quoteSymbol: z.string(),
+      quoteDecimals: z.number().int().nonnegative(),
+      balanceRaw: Integer,
+      claimableRaw: Integer,
+    })
+  ),
+});
+export type ApiLaunchpadSharePortfolio = z.infer<typeof ApiLaunchpadSharePortfolioSchema>;
+
+export const ApiLaunchpadShareActivitySchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      type: z.enum(['vault_created', 'purchase', 'revenue_claimed']),
+      launchpadId: Integer,
+      launchpadName: z.string(),
+      launchpadSlug: z.string(),
+      launchpadLogoUrl: z.string().url().nullable(),
+      account: Address,
+      sharesRaw: Integer.nullable(),
+      quoteAmountRaw: Integer,
+      quoteSymbol: z.string(),
+      quoteDecimals: z.number().int().nonnegative(),
+      transactionHash: z.string().regex(/^0x[a-fA-F0-9]{64}$/),
+      createdAt: z.string().datetime(),
+      user: z
+        .object({
+          handle: z.string(),
+          name: z.string().nullable(),
+          avatarUrl: z.string().url().nullable(),
+        })
+        .nullable(),
+    })
+  ),
+});
+export type ApiLaunchpadShareActivity = z.infer<typeof ApiLaunchpadShareActivitySchema>;
+
+export const ApiLaunchpadSharePreparationSchema = z.object({
+  transaction: Transaction,
+  notice: z.string().optional(),
+});
+export type ApiLaunchpadSharePreparation = z.infer<typeof ApiLaunchpadSharePreparationSchema>;
+
+export const ApiLaunchpadShareBuyPreparationSchema = z.object({
+  quoteAmountRaw: Integer,
+  approval: Transaction.nullable(),
+  transaction: Transaction,
+});
+export type ApiLaunchpadShareBuyPreparation = z.infer<typeof ApiLaunchpadShareBuyPreparationSchema>;
+
+export const ApiLaunchpadShareClaimPreparationSchema = z.object({
+  claimableRaw: Integer,
+  transaction: Transaction,
+});
+export type ApiLaunchpadShareClaimPreparation = z.infer<
+  typeof ApiLaunchpadShareClaimPreparationSchema
+>;
+
 const LaunchpadSocialUser = z.object({
   id: z.string().uuid(),
   handle: z.string().min(1),

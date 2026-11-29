@@ -12,6 +12,7 @@
     "backfill:external-reference": "node dist/backfill-external-reference.js",
     "clean": "rm -rf dist *.tsbuildinfo",
     "typecheck": "tsc --noEmit",
+    "verify:self-tails": "tsx scripts/verify-self-tails.ts",
     "lint": "eslint src --ext .ts",
     "test": "tsx --test src/*.test.ts src/**/*.test.ts",
     "verify:position-value": "tsx scripts/verify-position-value.ts",

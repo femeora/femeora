@@ -74,6 +74,9 @@ export function apiCalloutToCallout(
     quoteAddress.toLowerCase() === pool.tokenX.toLowerCase() ? pool.tokenY : pool.tokenX;
   const baseAsset = assetsByAddress.get(baseAddress.toLowerCase());
   const quoteAsset = assetsByAddress.get(quoteAddress.toLowerCase());
+  const baseSupply = baseAsset?.totalSupplyRaw
+    ? Number(baseAsset.totalSupplyRaw) / (10 ** baseAsset.decimals)
+    : 0;
   const baseMeta = tokenMeta(baseAddress);
   const quoteMeta = tokenMeta(quoteAddress);
   const initials = (callout.user.name ?? handle)
@@ -114,7 +117,7 @@ export function apiCalloutToCallout(
       tokenY: pool.tokenY,
       type: pool.type,
       binStepBps: pool.binStep,
-      supply: 1,
+      supply: Number.isFinite(baseSupply) && baseSupply > 0 ? baseSupply : 1,
     },
     shape: shape(callout.shape),
     minPct: Math.min(lowerPct, upperPct),
@@ -166,11 +169,13 @@ export function apiCalloutToCallout(
     rangeBins: { lower: callout.lowerBin, upper: callout.upperBin, active },
     isDevOrTopHolder: callout.antiShill.isDevOrTopHolder,
     isFreshWallet: callout.antiShill.isFreshWallet,
+    selfTailDetected: callout.antiShill.selfTailDetected,
     updates: callout.updates.map(update => ({
       text:
         update.caption ??
-        (update.type === 'Rebalanced' && update.lowerBin !== null && update.upperBin !== null
-          ? `Rebalanced into Position #${update.positionId} · bins ${update.lowerBin}–${update.upperBin}`
+        ((update.type === 'Rebalanced' || update.type === 'Migrated') &&
+        update.lowerBin !== null && update.upperBin !== null
+          ? `${update.type} into Position #${update.positionId} · bins ${update.lowerBin}–${update.upperBin}`
           : update.type),
       ago: elapsedLabel(update.timestamp, now),
     })),

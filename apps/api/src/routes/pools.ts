@@ -229,6 +229,8 @@ export async function registerPoolRoutes(app: FastifyInstance, chainId: number) 
         address: asset.address,
         symbol: asset.symbol,
         name: asset.name,
+        decimals: asset.decimals,
+        totalSupplyRaw: asset.totalSupplyRaw?.toFixed(0) ?? null,
         logoUrl: displayByAddress.get(address.toLowerCase())?.logoUrl ?? asset.logoUrl,
       };
     };

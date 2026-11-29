@@ -1,8 +1,9 @@
 'use client';
 
-import { ApiTailRewardClaimPreparationSchema } from '@fomeora/types';
+import { ApiTailPendingRewardsSchema, ApiTailRewardClaimPreparationSchema } from '@fomeora/types';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { formatUnits } from 'viem';
 
 import { friendlyErrorMessage } from '@/components/feedback/friendlyError';
 import { useToast } from '@/components/feedback/toast';
@@ -11,8 +12,29 @@ import { sendPreparedTransaction, waitForWalletReceipt } from '@/features/wallet
 import { useWallet } from '@/features/wallet/store';
 import { TransactionExecutionError } from '@/features/wallet/transactionError';
 import { browserApiRequest } from '@/lib/api/client';
+import { useApiResource } from '@/lib/api/useApiResource';
 
 import type { Callout } from '../model/callout';
+
+export function TailPendingRewardLabel({ callout }: { callout: Callout }) {
+  const pending = useApiResource(
+    `/v1/callouts/${callout.id}/tail-rewards/pending`,
+    ApiTailPendingRewardsSchema,
+    { refreshInterval: 30_000 }
+  );
+  if (callout.tailers === 0 || !callout.rewardsActive) return null;
+  if (!pending.data) return <span>Unclaimed: {pending.isLoading ? '…' : 'unavailable'}</span>;
+  const amounts = pending.data.tokens.flatMap(token => {
+    const value = BigInt(token.pendingRewardRaw);
+    if (value === 0n) return [];
+    return [
+      `${Number(formatUnits(value, token.decimals)).toLocaleString(undefined, {
+        maximumSignificantDigits: 6,
+      })} ${token.symbol}`,
+    ];
+  });
+  return <span>Unclaimed: {amounts.length ? amounts.join(' + ') : '0'}</span>;
+}
 
 export function ClaimTailRewardsButton({ callout }: { callout: Callout }) {
   const wallet = useWallet();
@@ -36,9 +58,14 @@ export function ClaimTailRewardsButton({ callout }: { callout: Callout }) {
         ApiTailRewardClaimPreparationSchema,
         { method: 'POST', body: { walletAddress: wallet.account } }
       );
-      const hash = await sendPreparedTransaction(prepared.transaction, wallet.account);
-      const receipt = await waitForWalletReceipt(hash);
-      if (receipt.status !== 'success') throw new TransactionExecutionError('TAIL_REWARD_CLAIM_REVERTED', hash);
+      let hash: `0x${string}` | null = null;
+      for (const transaction of prepared.transactions ?? [prepared.transaction]) {
+        hash = await sendPreparedTransaction(transaction, wallet.account);
+        const receipt = await waitForWalletReceipt(hash);
+        if (receipt.status !== 'success')
+          throw new TransactionExecutionError('TAIL_REWARD_CLAIM_REVERTED', hash);
+      }
+      if (!hash) throw new Error('TAIL_REWARD_CLAIM_EMPTY');
       showResult('Caller rewards were settled on-chain.', {
         title: 'Rewards claimed',
         tone: 'success',
@@ -51,7 +78,9 @@ export function ClaimTailRewardsButton({ callout }: { callout: Callout }) {
       showResult(friendlyErrorMessage(message), {
         title: 'Rewards not claimed',
         tone: 'error',
-        ...(cause instanceof TransactionExecutionError ? { transactionHash: cause.transactionHash } : {}),
+        ...(cause instanceof TransactionExecutionError
+          ? { transactionHash: cause.transactionHash }
+          : {}),
         ...(wallet.config ? { explorerUrl: wallet.config.explorerUrl } : {}),
       });
     } finally {

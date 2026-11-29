@@ -53,24 +53,26 @@ model Pool {
 }
 
 model AssetCatalog {
-  chainId           Int      @map("chain_id")
-  address           String   @db.VarChar(42)
-  source            String   @db.VarChar(20)
-  sourceAssetId     String?  @map("source_asset_id") @db.VarChar(80)
-  symbol            String   @db.VarChar(64)
-  name              String   @db.VarChar(160)
-  decimals          Int
-  logoUrl           String?  @map("logo_url") @db.Text
-  category          String   @db.VarChar(20)
-  isin              String?  @db.VarChar(32)
-  status            String   @db.VarChar(64)
-  currentMultiplier String?  @map("current_multiplier") @db.VarChar(80)
-  marketStatus      String?  @map("market_status") @db.VarChar(64)
-  extendedStatus    String?  @map("extended_status") @db.VarChar(64)
-  overnightStatus   String?  @map("overnight_status") @db.VarChar(64)
-  sourceUpdatedAt   DateTime @map("source_updated_at")
-  createdAt         DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
+  chainId              Int       @map("chain_id")
+  address              String    @db.VarChar(42)
+  source               String    @db.VarChar(20)
+  sourceAssetId        String?   @map("source_asset_id") @db.VarChar(80)
+  symbol               String    @db.VarChar(64)
+  name                 String    @db.VarChar(160)
+  decimals             Int
+  totalSupplyRaw       Decimal?  @map("total_supply_raw") @db.Decimal(78, 0)
+  totalSupplyUpdatedAt DateTime? @map("total_supply_updated_at")
+  logoUrl              String?   @map("logo_url") @db.Text
+  category             String    @db.VarChar(20)
+  isin                 String?   @db.VarChar(32)
+  status               String    @db.VarChar(64)
+  currentMultiplier    String?   @map("current_multiplier") @db.VarChar(80)
+  marketStatus         String?   @map("market_status") @db.VarChar(64)
+  extendedStatus       String?   @map("extended_status") @db.VarChar(64)
+  overnightStatus      String?   @map("overnight_status") @db.VarChar(64)
+  sourceUpdatedAt      DateTime  @map("source_updated_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
 
   @@id([chainId, address])
   @@index([chainId, category, status])
@@ -146,6 +148,7 @@ model Launchpad {
   replies      LaunchpadReply[]
   views        LaunchpadViewDaily[]
   reputations  LaunchpadReputation[]
+  revenueVault LaunchpadRevenueVault?
 
   @@id([chainId, launchpadId])
   @@unique([chainId, slug])
@@ -295,6 +298,79 @@ model LaunchpadReputation {
   @@index([chainId, window, score])
   @@index([chainId, window, revenueQuote])
   @@map("launchpad_reputations")
+}
+
+model LaunchpadRevenueVault {
+  chainId              Int       @map("chain_id")
+  launchpadId          BigInt    @map("launchpad_id")
+  address              String    @db.VarChar(42)
+  owner                String    @db.VarChar(42)
+  quoteToken           String    @map("quote_token") @db.VarChar(42)
+  previousFeeRecipient String    @map("previous_fee_recipient") @db.VarChar(42)
+  totalShares          Decimal   @map("total_shares") @db.Decimal(78, 0)
+  minimumOwnerShares   Decimal   @map("minimum_owner_shares") @db.Decimal(78, 0)
+  saleSharesRemaining  Decimal   @default(0) @map("sale_shares_remaining") @db.Decimal(78, 0)
+  salePricePerShare    Decimal   @default(0) @map("sale_price_per_share") @db.Decimal(78, 0)
+  saleDeadline         DateTime? @map("sale_deadline")
+  ownerLockedUntil     DateTime? @map("owner_locked_until")
+  totalRevenueReceived Decimal   @default(0) @map("total_revenue_received") @db.Decimal(78, 0)
+  totalRevenueClaimed  Decimal   @default(0) @map("total_revenue_claimed") @db.Decimal(78, 0)
+  outsideHolders       Boolean   @default(false) @map("outside_holders")
+  transactionHash      String    @map("transaction_hash") @db.VarChar(66)
+  logIndex             Int       @map("log_index")
+  blockNumber          BigInt    @map("block_number")
+  createdAt            DateTime  @map("created_at")
+  canonical            Boolean   @default(true)
+
+  launchpad Launchpad               @relation(fields: [chainId, launchpadId], references: [chainId, launchpadId], onDelete: Cascade)
+  balances  LaunchpadShareBalance[]
+  events    LaunchpadShareEvent[]
+
+  @@id([chainId, launchpadId])
+  @@unique([chainId, address])
+  @@index([chainId, owner, canonical])
+  @@map("launchpad_revenue_vaults")
+}
+
+model LaunchpadShareBalance {
+  chainId      Int      @map("chain_id")
+  vaultAddress String   @map("vault_address") @db.VarChar(42)
+  account      String   @db.VarChar(42)
+  balance      Decimal  @default(0) @db.Decimal(78, 0)
+  blockNumber  BigInt   @map("block_number")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  vault LaunchpadRevenueVault @relation(fields: [chainId, vaultAddress], references: [chainId, address], onDelete: Cascade)
+
+  @@id([chainId, vaultAddress, account])
+  @@index([chainId, account, balance])
+  @@map("launchpad_share_balances")
+}
+
+model LaunchpadShareEvent {
+  chainId         Int       @map("chain_id")
+  transactionHash String    @map("transaction_hash") @db.VarChar(66)
+  logIndex        Int       @map("log_index")
+  vaultAddress    String    @map("vault_address") @db.VarChar(42)
+  eventType       String    @map("event_type") @db.VarChar(24)
+  actor           String?   @db.VarChar(42)
+  from            String?   @db.VarChar(42)
+  to              String?   @db.VarChar(42)
+  token           String?   @db.VarChar(42)
+  shares          Decimal?  @db.Decimal(78, 0)
+  quoteAmount     Decimal?  @map("quote_amount") @db.Decimal(78, 0)
+  revenuePerShare Decimal?  @map("revenue_per_share") @db.Decimal(78, 0)
+  deadline        DateTime?
+  blockNumber     BigInt    @map("block_number")
+  timestamp       DateTime
+  canonical       Boolean   @default(true)
+
+  vault LaunchpadRevenueVault @relation(fields: [chainId, vaultAddress], references: [chainId, address], onDelete: Cascade)
+
+  @@id([chainId, transactionHash, logIndex])
+  @@index([chainId, vaultAddress, blockNumber, canonical])
+  @@index([chainId, actor, timestamp])
+  @@map("launchpad_share_events")
 }
 
 model ProtectedTokenIdentity {
@@ -864,13 +940,15 @@ model OutboxEvent {
 }
 
 model Tail {
-  calloutId    String   @map("callout_id") @db.Uuid
-  chainId      Int      @map("chain_id")
-  positionId   BigInt   @map("position_id")
-  tailerUserId String?  @map("tailer_user_id") @db.Uuid
-  tailerWallet String   @map("tailer_wallet") @db.VarChar(42)
-  mode         String   @db.VarChar(30)
-  createdAt    DateTime @default(now()) @map("created_at")
+  calloutId      String   @map("callout_id") @db.Uuid
+  chainId        Int      @map("chain_id")
+  positionId     BigInt   @map("position_id")
+  tailerUserId   String?  @map("tailer_user_id") @db.Uuid
+  tailerWallet   String   @map("tailer_wallet") @db.VarChar(42)
+  mode           String   @db.VarChar(30)
+  selfTail       Boolean  @default(false) @map("self_tail")
+  selfTailReason String?  @map("self_tail_reason") @db.VarChar(40)
+  createdAt      DateTime @default(now()) @map("created_at")
 
   callout Callout @relation(fields: [calloutId], references: [id], onDelete: Cascade)
 
@@ -879,25 +957,63 @@ model Tail {
   @@map("tails")
 }
 
+model WalletFundingEvidence {
+  chainId         Int       @map("chain_id")
+  wallet          String    @db.VarChar(42)
+  funder          String?   @db.VarChar(42)
+  kind            String?   @db.VarChar(20)
+  token           String?   @db.VarChar(42)
+  transactionHash String?   @map("transaction_hash") @db.VarChar(66)
+  blockNumber     BigInt?   @map("block_number")
+  fundedAt        DateTime? @map("funded_at")
+  checkedAt       DateTime  @default(now()) @map("checked_at")
+
+  @@id([chainId, wallet])
+  @@index([chainId, funder, fundedAt])
+  @@map("wallet_funding_evidence")
+}
+
 model TailReward {
-  chainId             Int      @map("chain_id")
-  transactionHash     String   @map("transaction_hash") @db.VarChar(66)
-  logIndex            Int      @map("log_index")
-  blockNumber         BigInt   @map("block_number")
-  timestamp           DateTime
-  token               String   @db.VarChar(42)
-  referrer            String   @db.VarChar(42)
-  referrerPositionId  BigInt   @map("referrer_position_id")
-  treasuryAmount      Decimal  @map("treasury_amount") @db.Decimal(78, 0)
-  rewardAmount        Decimal  @map("reward_amount") @db.Decimal(78, 0)
-  eligible            Boolean
-  canonical           Boolean  @default(true)
+  chainId            Int      @map("chain_id")
+  transactionHash    String   @map("transaction_hash") @db.VarChar(66)
+  logIndex           Int      @map("log_index")
+  blockNumber        BigInt   @map("block_number")
+  timestamp          DateTime
+  token              String   @db.VarChar(42)
+  referrer           String   @db.VarChar(42)
+  referrerPositionId BigInt   @map("referrer_position_id")
+  treasuryAmount     Decimal  @map("treasury_amount") @db.Decimal(78, 0)
+  rewardAmount       Decimal  @map("reward_amount") @db.Decimal(78, 0)
+  eligible           Boolean
+  canonical          Boolean  @default(true)
 
   @@id([chainId, transactionHash, logIndex])
   @@index([chainId, referrerPositionId, canonical])
   @@index([chainId, referrer, canonical])
   @@index([chainId, blockNumber, canonical])
   @@map("tail_rewards")
+}
+
+model FemBuybackEvent {
+  chainId         Int      @map("chain_id")
+  transactionHash String   @map("transaction_hash") @db.VarChar(66)
+  logIndex        Int      @map("log_index")
+  eventType       String   @map("event_type") @db.VarChar(24)
+  token           String?  @db.VarChar(42)
+  amount          Decimal? @db.Decimal(78, 0)
+  treasuryAmount  Decimal? @map("treasury_amount") @db.Decimal(78, 0)
+  femOut          Decimal? @map("fem_out") @db.Decimal(78, 0)
+  executor        String?  @db.VarChar(42)
+  tip             Decimal? @db.Decimal(78, 0)
+  totalBurned     Decimal? @map("total_burned") @db.Decimal(78, 0)
+  blockNumber     BigInt   @map("block_number")
+  timestamp       DateTime
+  canonical       Boolean  @default(true)
+
+  @@id([chainId, transactionHash, logIndex])
+  @@index([chainId, eventType, timestamp, canonical])
+  @@index([chainId, token, blockNumber, canonical])
+  @@map("fem_buyback_events")
 }
 
 model Like {

@@ -7,6 +7,7 @@ import {
   type ApiPositionQuote,
 } from '@fomeora/types';
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 
 import { friendlyErrorMessage } from '@/components/feedback/friendlyError';
 import { Button } from '@/components/ui/Button';
@@ -54,6 +55,8 @@ export function CreatePositionForm({ pool, unit, position }: CreatePositionFormP
   const [transactionStage, setTransactionStage] = useState('Preparing transaction…');
   const { account, config } = useWallet();
   const { user, openSignIn } = useSession();
+  const searchParams = useSearchParams();
+  const migrationSourceCalloutId = searchParams.get('sourceCalloutId');
   const damm = pool.type === 'DAMM';
 
   const at = (pct: number) => formatUnit(toUnit(applyPct(pool.priceUsd, pct), unit, pool), unit);
@@ -123,11 +126,18 @@ export function CreatePositionForm({ pool, unit, position }: CreatePositionFormP
   };
   const executePosition = async () => {
     if (!account || !config || !quote) throw new Error('WALLET_OR_QUOTE_REQUIRED');
-    setTransactionStage(draft.postAsCallout ? 'Creating callout intent…' : 'Preparing approvals…');
-    const intent = draft.postAsCallout ? await browserApiRequest('/v1/callouts/intent', ApiCalloutIntentSchema, {
-      method: 'POST',
-      body: { chainId: config.chainId, pool: pool.address, caption: draft.caption, showSize: draft.showSize },
-    }) : null;
+    setTransactionStage(draft.postAsCallout || migrationSourceCalloutId ? 'Creating callout intent…' : 'Preparing approvals…');
+    const intent = migrationSourceCalloutId
+      ? await browserApiRequest('/v1/callouts/migration-intent', ApiCalloutIntentSchema, {
+          method: 'POST',
+          body: { chainId: config.chainId, sourceCalloutId: migrationSourceCalloutId, targetPool: pool.address },
+        })
+      : draft.postAsCallout
+        ? await browserApiRequest('/v1/callouts/intent', ApiCalloutIntentSchema, {
+            method: 'POST',
+            body: { chainId: config.chainId, pool: pool.address, caption: draft.caption, showSize: draft.showSize },
+          })
+        : null;
     const prepare = () => browserApiRequest(
       `/v1/pools/${pool.address}/position-prepare`,
       ApiPositionPreparationSchema,
@@ -148,7 +158,7 @@ export function CreatePositionForm({ pool, unit, position }: CreatePositionFormP
         detail: {
           pool: pool.address,
           transactionHash: hash,
-          expectsCallout: draft.postAsCallout,
+          expectsCallout: draft.postAsCallout || Boolean(migrationSourceCalloutId),
         },
       })
     );
@@ -262,15 +272,22 @@ export function CreatePositionForm({ pool, unit, position }: CreatePositionFormP
         </p>
       </div>
 
-      <CalloutComposer
-        enabled={draft.postAsCallout}
-        caption={draft.caption}
-        showSize={draft.showSize}
-        error={captionError}
-        onEnabledChange={setPostAsCallout}
-        onCaptionChange={value => dispatch({ type: 'caption', value })}
-        onShowSizeChange={value => dispatch({ type: 'showSize', value })}
-      />
+      {migrationSourceCalloutId ? (
+        <div className="border border-signal/40 bg-signal/5 p-3 text-sm text-muted">
+          The existing callout will move to this replacement position after confirmation. Its
+          caption and social activity remain attached.
+        </div>
+      ) : (
+        <CalloutComposer
+          enabled={draft.postAsCallout}
+          caption={draft.caption}
+          showSize={draft.showSize}
+          error={captionError}
+          onEnabledChange={setPostAsCallout}
+          onCaptionChange={value => dispatch({ type: 'caption', value })}
+          onShowSizeChange={value => dispatch({ type: 'showSize', value })}
+        />
+      )}
 
       {quote ? (
         <dl className="glass grid gap-1.5 rounded-[2px] p-3">

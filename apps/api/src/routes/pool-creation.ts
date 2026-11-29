@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { robinhoodAssets, robinhoodReferencePrice } from '../core/assets/robinhood.js';
 import type { ApiChainClient } from '../core/chain-client.js';
 
-const erc20Abi = parseAbi(['function symbol() view returns (string)', 'function name() view returns (string)', 'function decimals() view returns (uint8)']);
+const erc20Abi = parseAbi(['function symbol() view returns (string)', 'function name() view returns (string)', 'function decimals() view returns (uint8)', 'function totalSupply() view returns (uint256)']);
 const address = z.string().regex(/^0x[a-fA-F0-9]{40}$/).transform(value => getAddress(value));
 const requestSchema = z.object({
   tokenA: address,
@@ -52,12 +52,13 @@ export function orientPoolPrice(value: Prisma.Decimal, pool: PairPool, tokenA: A
 async function metadata(client: ApiChainClient, token: Address) {
   const code = await client.getBytecode({ address: token });
   if (!code || code === '0x') throw new Error('TOKEN_CONTRACT_REQUIRED');
-  const [symbol, name, decimals] = await Promise.all([
+  const [symbol, name, decimals, totalSupply] = await Promise.all([
     client.readContract({ address: token, abi: erc20Abi, functionName: 'symbol' }),
     client.readContract({ address: token, abi: erc20Abi, functionName: 'name' }).catch(() => ''),
     client.readContract({ address: token, abi: erc20Abi, functionName: 'decimals' }),
+    client.readContract({ address: token, abi: erc20Abi, functionName: 'totalSupply' }),
   ]);
-  return { address: token, symbol: String(symbol).slice(0, 64), name: String(name || symbol).slice(0, 128), decimals: Number(decimals) };
+  return { address: token, symbol: String(symbol).slice(0, 64), name: String(name || symbol).slice(0, 128), decimals: Number(decimals), totalSupplyRaw: totalSupply.toString() };
 }
 
 async function persistRobinhoodAssets(stocks: Awaited<ReturnType<typeof robinhoodAssets>>) {
@@ -68,14 +69,14 @@ async function persistRobinhoodAssets(stocks: Awaited<ReturnType<typeof robinhoo
       chainId: asset.chainId, address: asset.address.toLowerCase(), source: asset.source,
       sourceAssetId: asset.sourceAssetId, symbol: asset.symbol, name: asset.name, decimals: asset.decimals,
       logoUrl: asset.logoUrl, category: asset.category, isin: asset.isin, status: asset.status,
-      currentMultiplier: asset.currentMultiplier, marketStatus: asset.tradingStatus.market,
+      totalSupplyRaw: null, currentMultiplier: asset.currentMultiplier, marketStatus: asset.tradingStatus.market,
       extendedStatus: asset.tradingStatus.extended, overnightStatus: asset.tradingStatus.overnight,
       sourceUpdatedAt: syncedAt,
     },
     update: {
       sourceAssetId: asset.sourceAssetId, symbol: asset.symbol, name: asset.name, decimals: asset.decimals,
       logoUrl: asset.logoUrl, category: asset.category, isin: asset.isin, status: asset.status,
-      currentMultiplier: asset.currentMultiplier, marketStatus: asset.tradingStatus.market,
+      totalSupplyRaw: null, currentMultiplier: asset.currentMultiplier, marketStatus: asset.tradingStatus.market,
       extendedStatus: asset.tradingStatus.extended, overnightStatus: asset.tradingStatus.overnight,
       sourceUpdatedAt: syncedAt,
     },
@@ -97,6 +98,19 @@ export async function registerPoolCreationRoutes(app: FastifyInstance, chainId: 
       ...asset, chainId, logoUrl: null, category: asset.symbol.toUpperCase().includes('USD') ? 'stablecoin' as const : 'crypto' as const,
       executable: true, source: 'chain' as const, isin: null, tradingStatus: null, currentMultiplier: null,
     }));
+    void prisma.$transaction(chainAssets.map(asset => prisma.assetCatalog.upsert({
+      where: { chainId_address: { chainId, address: asset.address.toLowerCase() } },
+      create: {
+        chainId, address: asset.address.toLowerCase(), source: 'chain', symbol: asset.symbol,
+        name: asset.name, decimals: asset.decimals, totalSupplyRaw: asset.totalSupplyRaw,
+        totalSupplyUpdatedAt: new Date(),
+        logoUrl: null, category: asset.category, status: 'ASSET_STATUS_ACTIVE', sourceUpdatedAt: new Date(),
+      },
+      update: {
+        symbol: asset.symbol, name: asset.name, decimals: asset.decimals,
+        totalSupplyRaw: asset.totalSupplyRaw, totalSupplyUpdatedAt: new Date(), sourceUpdatedAt: new Date(),
+      },
+    }))).catch(error => app.log.warn({ error }, 'Unable to refresh on-chain token supply cache'));
     let stocks;
     try {
       stocks = await robinhoodAssets(chainId);
@@ -109,7 +123,7 @@ export async function registerPoolCreationRoutes(app: FastifyInstance, chainId: 
       const cached = await prisma.assetCatalog.findMany({ where: { chainId: 4663, source: 'robinhood', status: 'ASSET_STATUS_ACTIVE' } });
       stocks = cached.map(asset => ({
         address: getAddress(asset.address), symbol: asset.symbol, name: asset.name, decimals: asset.decimals,
-        chainId: asset.chainId, logoUrl: asset.logoUrl, category: asset.category === 'etf' ? 'etf' as const : 'stock' as const,
+        chainId: asset.chainId, totalSupplyRaw: asset.totalSupplyRaw?.toFixed(0) ?? null, logoUrl: asset.logoUrl, category: asset.category === 'etf' ? 'etf' as const : 'stock' as const,
         executable: asset.chainId === chainId, source: 'robinhood' as const, isin: asset.isin,
         sourceAssetId: asset.sourceAssetId ?? '', status: asset.status, currentMultiplier: asset.currentMultiplier,
         tradingStatus: { market: asset.marketStatus, extended: asset.extendedStatus, overnight: asset.overnightStatus },
@@ -117,7 +131,7 @@ export async function registerPoolCreationRoutes(app: FastifyInstance, chainId: 
     }
     const curatedAssets = curatedCatalog.map(asset => ({
       address: getAddress(asset.address), symbol: asset.symbol, name: asset.name, decimals: asset.decimals,
-      chainId: asset.chainId, logoUrl: asset.logoUrl,
+      chainId: asset.chainId, totalSupplyRaw: asset.totalSupplyRaw?.toFixed(0) ?? null, logoUrl: asset.logoUrl,
       category: asset.category === 'stablecoin' ? 'stablecoin' as const : 'crypto' as const,
       executable: asset.chainId === chainId, source: 'chain' as const, isin: null,
       tradingStatus: null, currentMultiplier: null,
@@ -128,6 +142,9 @@ export async function registerPoolCreationRoutes(app: FastifyInstance, chainId: 
       const display = displayByAddress.get(asset.address.toLowerCase());
       return {
         ...asset,
+        totalSupplyRaw: 'totalSupplyRaw' in asset && asset.totalSupplyRaw !== undefined
+          ? asset.totalSupplyRaw
+          : null,
         // Robinhood's NCW image is often the generic tokenized-asset mark,
         // not the underlying company brand. Only expose a curated database
         // override for Robinhood assets; the web's ticker provider is primary.

@@ -69,6 +69,11 @@ export function apiPoolToPool(
   const quoteAddress = baseIsTokenX ? pool.tokenY : pool.tokenX;
   const baseAsset = baseIsTokenX ? pool.tokenXAsset : pool.tokenYAsset;
   const quoteAsset = baseIsTokenX ? pool.tokenYAsset : pool.tokenXAsset;
+  const baseSupply = baseAsset?.totalSupplyRaw
+    ? Number(baseAsset.totalSupplyRaw) / (10 ** baseAsset.decimals)
+    : 0;
+  const quoteIsUsd = quoteAsset?.symbol.toUpperCase().includes('USD') ?? false;
+  const marketCapAvailable = Number.isFinite(baseSupply) && baseSupply > 0 && quoteIsUsd;
   return {
     address: pool.address,
     tokenX: pool.tokenX,
@@ -88,8 +93,8 @@ export function apiPoolToPool(
     type: pool.type,
     binStepBps: pool.binStep,
     baseFeeBps: pool.baseFeePips / 100,
-    supply: 1,
-    marketCapAvailable: false,
+    supply: marketCapAvailable ? baseSupply : 1,
+    marketCapAvailable,
     priceUsd: latestPrice > 0 ? latestPrice : activeBinPrice(pool),
     change24hPct: stats?.change24hPct === null || stats?.change24hPct === undefined
       ? null : finiteNumber(stats.change24hPct),

@@ -2,7 +2,8 @@
   "name": "fomeora-monorepo",
   "version": "1.0.0",
   "private": true,
-  "description": "Fomeora: Meteora-style DLMM + DAMM liquidity with FOMO-style social LP trading",
+  "description": "Femeora: DLMM and DAMM liquidity with proof-backed social LP callouts",
+  "license": "MIT",
   "packageManager": "pnpm@9.0.0",
   "scripts": {
     "dev": "turbo run dev --parallel",

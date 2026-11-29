@@ -96,6 +96,7 @@ export interface Callout {
   rangeBins?: { lower: number; upper: number; active: number };
   isDevOrTopHolder?: boolean | null;
   isFreshWallet?: boolean | null;
+  selfTailDetected?: boolean;
   updates: readonly CalloutUpdate[];
   /** Chart placement: candles back from the latest. */
   candlesAgo: number;

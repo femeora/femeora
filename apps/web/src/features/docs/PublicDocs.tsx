@@ -13,6 +13,7 @@ const navigation = [
   ['Getting started', 'getting-started'],
   ['User guides', 'guides'],
   ['Reputation', 'reputation'],
+  ['Launchpad shares', 'launchpad-shares'],
   ['Safety', 'security'],
   ['Terms', 'terms'],
   ['Privacy', 'privacy'],
@@ -72,6 +73,24 @@ const userFlows = [
       'Token metadata and economics should be reviewed before signing.',
       'Curve buys and sells settle on-chain.',
       'Eligible launches graduate into Femeora liquidity according to their deployed configuration.',
+    ],
+  },
+  {
+    title: 'Launchpad revenue shares',
+    body: 'A launchpad owner can open a fixed-supply revenue vault and list part of its shares at a fixed price. Share holders can claim proportional historical launchpad revenue directly on-chain.',
+    steps: [
+      'Only revenue from tokens launched after the vault is activated flows to share holders.',
+      'The owner chooses an immutable retained stake of at least 20%, and owner shares lock for 30 days after a purchase.',
+      'Review the share price, quote token, available amount and claimable revenue before signing.',
+    ],
+  },
+  {
+    title: 'Verify FEM buyback and burn',
+    body: 'The public burn ledger shows protocol fees waiting for execution, confirmed FEM buybacks, burned amounts and explorer proof. Caller rewards are settled before the remaining protocol fee is split between buyback and treasury.',
+    steps: [
+      'Open the FEM burn page and verify that the status is active.',
+      'Review the pending token, execution limit and cooldown before triggering a permissionless execution.',
+      'Use the transaction link to verify the swap and FEM burn on Robinhood Chain.',
     ],
   },
 ] as const;
@@ -153,6 +172,7 @@ export function PublicDocs() {
               Open pools
             </ButtonLink>
             <ButtonLink href="/launchpads">Explore launches</ButtonLink>
+            <ButtonLink href="/docs/protocol-roadmap">Protocol roadmap</ButtonLink>
           </div>
           <dl className="mt-10 grid gap-px bg-line sm:grid-cols-2 xl:grid-cols-4">
             <div className="bg-bg p-4">
@@ -253,6 +273,33 @@ export function PublicDocs() {
             Scores refresh from indexed chain events and can change as launches mature. A high
             historical score does not eliminate token, liquidity, smart-contract or market risk.
           </p>
+        </section>
+
+        <section id="launchpad-shares" className="scroll-mt-24 border-b border-line py-12">
+          <SectionHeading
+            eyebrow="Launchpad shares"
+            title="Transparent on-chain launchpad revenue shares."
+            body="Each enabled launchpad uses one on-chain revenue vault with a fixed supply of transferable shares. The launchpad page shows its sale, holders and revenue, while Portfolio shows the connected wallet's balance and claimable amount."
+          />
+          <div className="mt-8 grid gap-3 md:grid-cols-2">
+            <div className="glass rounded-[2px] p-5">
+              <h3 className="font-medium">How the flow works</h3>
+              <p className="mt-3 text-sm leading-relaxed text-muted">
+                The owner creates one vault, chooses an immutable retained stake of at least 20% and
+                lists shares at a fixed price. Buyers approve only the exact quote amount, receive
+                transferable shares and claim accumulated historical revenue from the vault with
+                their own wallet.
+              </p>
+            </div>
+            <div className="glass rounded-[2px] p-5">
+              <h3 className="font-medium">Important boundary</h3>
+              <p className="mt-3 text-sm leading-relaxed text-muted">
+                Revenue from new launches only. Launches created before vault activation retain the
+                fee recipient captured when they were created. Shares do not promise income, price
+                appreciation, liquidity or graduation success.
+              </p>
+            </div>
+          </div>
         </section>
 
         <section id="security" className="scroll-mt-24 border-b border-line py-12">

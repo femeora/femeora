@@ -11,6 +11,7 @@ export const ApiPoolAssetSchema = z.object({
   symbol: z.string().min(1).max(64),
   name: z.string().min(1).max(128),
   decimals: z.number().int().min(0).max(36),
+  totalSupplyRaw: IntegerStringSchema.nullable(),
   chainId: z.number().int().positive(),
   logoUrl: z.string().url().nullable(),
   category: z.enum(['crypto', 'stablecoin', 'stock', 'etf']),
@@ -114,6 +115,8 @@ export const ApiPoolTokenIdentitySchema = z.object({
   address: AddressSchema,
   symbol: z.string().min(1).max(64),
   name: z.string().min(1).max(160),
+  decimals: z.number().int().min(0).max(36),
+  totalSupplyRaw: IntegerStringSchema.nullable(),
   logoUrl: z.string().url().nullable(),
 });
 
@@ -231,6 +234,7 @@ export const ApiCalloutSchema = z.object({
     hasOppositeSide: z.boolean().nullable(),
     isDevOrTopHolder: z.boolean().nullable(),
     isFreshWallet: z.boolean().nullable(),
+    selfTailDetected: z.boolean(),
     inRangePercentage: z.number().min(0).max(100),
     heldDurationSeconds: IntegerStringSchema,
   }),
@@ -651,6 +655,35 @@ export type ApiTailPreparation = z.infer<typeof ApiTailPreparationSchema>;
 
 export const ApiTailRewardClaimPreparationSchema = z.object({
   transaction: ApiPreparedTransactionSchema,
+  transactions: z.array(ApiPreparedTransactionSchema).min(1).optional(),
   expiresAt: z.string().datetime(),
 });
 export type ApiTailRewardClaimPreparation = z.infer<typeof ApiTailRewardClaimPreparationSchema>;
+
+export const ApiTailPendingRewardsSchema = z.object({
+  calloutId: z.string().uuid(),
+  sourcePositionId: IntegerStringSchema,
+  tailers: z.number().int().nonnegative(),
+  rewardBps: z.number().int().nonnegative().max(10_000),
+  blockNumber: IntegerStringSchema,
+  supported: z.boolean(),
+  tokens: z.array(
+    z.object({
+      address: AddressSchema,
+      symbol: z.string().min(1),
+      decimals: z.number().int().min(0).max(36),
+      pendingBasisRaw: IntegerStringSchema,
+      pendingRewardRaw: IntegerStringSchema,
+    })
+  ),
+  tails: z.array(
+    z.object({
+      positionId: IntegerStringSchema,
+      pendingBasis0Raw: IntegerStringSchema,
+      pendingBasis1Raw: IntegerStringSchema,
+      pendingReward0Raw: IntegerStringSchema,
+      pendingReward1Raw: IntegerStringSchema,
+    })
+  ),
+});
+export type ApiTailPendingRewards = z.infer<typeof ApiTailPendingRewardsSchema>;

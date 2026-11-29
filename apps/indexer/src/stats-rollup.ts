@@ -1,7 +1,11 @@
 import { prisma, Prisma } from '@fomeora/database';
 import { classifyRangeSide, computeCalloutScore } from '@fomeora/sdk';
 
-import { calculateAlwaysInRangeClock, calculateRangeClock, type RangeClockSwap } from './processors/range-clock.js';
+import {
+  calculateAlwaysInRangeClock,
+  calculateRangeClock,
+  type RangeClockSwap,
+} from './processors/range-clock.js';
 
 const ROLLUP_INTERVAL_MS = 60_000;
 const FRESH_WALLET_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -13,17 +17,21 @@ const WINDOWS = [
   { name: 'all', milliseconds: null },
 ] as const;
 
-function windowCutoff(window: typeof WINDOWS[number], now: Date): Date | null {
+function windowCutoff(window: (typeof WINDOWS)[number], now: Date): Date | null {
   if (window.name === '7d') {
     const daysSinceMonday = (now.getUTCDay() + 6) % 7;
-    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - daysSinceMonday));
+    return new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - daysSinceMonday)
+    );
   }
   return window.milliseconds === null ? null : new Date(now.getTime() - window.milliseconds);
 }
 
 function quickExitMinutes(callout: {
   createdAt: Date;
-  position: { events: readonly { eventType: string; timestamp: Date; payload: Prisma.JsonValue }[] };
+  position: {
+    events: readonly { eventType: string; timestamp: Date; payload: Prisma.JsonValue }[];
+  };
 }): number | null {
   for (const event of callout.position.events) {
     const elapsed = event.timestamp.getTime() - callout.createdAt.getTime();
@@ -37,13 +45,19 @@ function quickExitMinutes(callout: {
       !Array.isArray(payload) &&
       typeof payload.bps === 'number' &&
       payload.bps >= 5_000
-    ) return Math.floor(elapsed / 60_000);
+    )
+      return Math.floor(elapsed / 60_000);
   }
   return null;
 }
 
 function oppositeSide(
-  callout: { side: string | null; sizeAtPost: Prisma.Decimal | null; poolId: string; user: { wallets: readonly { address: string }[] } },
+  callout: {
+    side: string | null;
+    sizeAtPost: Prisma.Decimal | null;
+    poolId: string;
+    user: { wallets: readonly { address: string }[] };
+  },
   positions: readonly {
     poolId: string;
     owner: string;
@@ -51,7 +65,7 @@ function oppositeSide(
     upperBin: number;
     valueQuote: Prisma.Decimal | null;
     pool: { activeBin: number | null };
-  }[],
+  }[]
 ): boolean | null {
   if ((callout.side !== 'below' && callout.side !== 'above') || !callout.sizeAtPost) return null;
   const owners = new Set(callout.user.wallets.map(wallet => wallet.address.toLowerCase()));
@@ -61,7 +75,11 @@ function oppositeSide(
     if (position.poolId !== callout.poolId || !owners.has(position.owner.toLowerCase())) continue;
     if (position.pool.activeBin === null) continue;
     const side = classifyRangeSide(position.lowerBin, position.upperBin, position.pool.activeBin);
-    if ((callout.side === 'below' && side !== 'above') || (callout.side === 'above' && side !== 'below')) continue;
+    if (
+      (callout.side === 'below' && side !== 'above') ||
+      (callout.side === 'above' && side !== 'below')
+    )
+      continue;
     if (position.valueQuote === null) hasUnknownValue = true;
     else knownValue = knownValue.add(position.valueQuote);
   }
@@ -77,13 +95,15 @@ function inRangeRatio(
   },
   cutoff: Date | null,
   now: Date,
-  swapsByPool: ReadonlyMap<string, readonly RangeClockSwap[]>,
+  swapsByPool: ReadonlyMap<string, readonly RangeClockSwap[]>
 ): { inRange: bigint; open: bigint } {
-  const openedAt = new Date(Math.max(
-    callout.createdAt.getTime(),
-    callout.position.openedAt.getTime(),
-    cutoff?.getTime() ?? 0,
-  ));
+  const openedAt = new Date(
+    Math.max(
+      callout.createdAt.getTime(),
+      callout.position.openedAt.getTime(),
+      cutoff?.getTime() ?? 0
+    )
+  );
   if (callout.pool.type === 'DAMM') {
     const clock = calculateAlwaysInRangeClock(openedAt, callout.position.closedAt, now);
     return { inRange: clock.inRangeSeconds, open: clock.openSeconds };
@@ -93,48 +113,90 @@ function inRangeRatio(
     { ...callout.position, openedAt },
     callout.pool.initialActiveBin,
     swapsByPool.get(callout.pool.id) ?? [],
-    now,
+    now
   );
   return { inRange: clock.inRangeSeconds, open: clock.openSeconds };
 }
 
 // Branches mirror independently auditable window, signal, and canonical-data rules.
 // eslint-disable-next-line complexity
-export async function rollupUserStats(chainId: number, now = new Date()): Promise<{ users: number; rows: number }> {
-  const health = await prisma.indexerHealth.findUnique({ where: { chainId }, select: { lastStatsRollupAt: true } });
-  if (health?.lastStatsRollupAt && now.getTime() - health.lastStatsRollupAt.getTime() < ROLLUP_INTERVAL_MS) {
+export async function rollupUserStats(
+  chainId: number,
+  now = new Date()
+): Promise<{ users: number; rows: number }> {
+  const health = await prisma.indexerHealth.findUnique({
+    where: { chainId },
+    select: { lastStatsRollupAt: true },
+  });
+  if (
+    health?.lastStatsRollupAt &&
+    now.getTime() - health.lastStatsRollupAt.getTime() < ROLLUP_INTERVAL_MS
+  ) {
     return { users: 0, rows: 0 };
   }
   const [callouts, positions, swaps] = await Promise.all([
     prisma.callout.findMany({
-      where: { chainId, canonical: true, hidden: false, deletedAt: null, position: { canonical: true, status: { not: 'transferred' } } },
+      where: {
+        chainId,
+        canonical: true,
+        hidden: false,
+        deletedAt: null,
+        position: { canonical: true, status: { not: 'transferred' } },
+      },
       include: {
         user: { include: { wallets: true } },
         pool: true,
         position: {
           include: {
             feeCredits: { where: { canonical: true } },
-            events: { where: { canonical: true }, orderBy: [{ blockNumber: 'asc' }, { logIndex: 'asc' }] },
+            events: {
+              where: { canonical: true },
+              orderBy: [{ blockNumber: 'asc' }, { logIndex: 'asc' }],
+            },
           },
         },
-        _count: { select: { tails: true } },
+        _count: { select: { tails: { where: { selfTail: false } } } },
       },
     }),
     prisma.position.findMany({
       where: { chainId, canonical: true, status: { in: ['open', 'closed'] } },
-      select: { poolId: true, owner: true, lowerBin: true, upperBin: true, valueQuote: true, pool: { select: { activeBin: true } } },
+      select: {
+        poolId: true,
+        owner: true,
+        lowerBin: true,
+        upperBin: true,
+        valueQuote: true,
+        pool: { select: { activeBin: true } },
+      },
     }),
     prisma.swap.findMany({
-      where: { chainId, canonical: true, activeBinBefore: { not: null }, activeBinAfter: { not: null } },
+      where: {
+        chainId,
+        canonical: true,
+        activeBinBefore: { not: null },
+        activeBinAfter: { not: null },
+      },
       orderBy: [{ blockNumber: 'asc' }, { transactionIndex: 'asc' }, { logIndex: 'asc' }],
-      select: { poolId: true, timestamp: true, activeBinBefore: true, activeBinAfter: true, blockNumber: true, transactionIndex: true, logIndex: true },
+      select: {
+        poolId: true,
+        timestamp: true,
+        activeBinBefore: true,
+        activeBinAfter: true,
+        blockNumber: true,
+        transactionIndex: true,
+        logIndex: true,
+      },
     }),
   ]);
   const swapsByPool = new Map<string, RangeClockSwap[]>();
   for (const swap of swaps) {
     if (swap.activeBinBefore === null || swap.activeBinAfter === null) continue;
     const rows = swapsByPool.get(swap.poolId) ?? [];
-    rows.push({ ...swap, activeBinBefore: swap.activeBinBefore, activeBinAfter: swap.activeBinAfter });
+    rows.push({
+      ...swap,
+      activeBinBefore: swap.activeBinBefore,
+      activeBinAfter: swap.activeBinAfter,
+    });
     swapsByPool.set(swap.poolId, rows);
   }
 
@@ -144,8 +206,13 @@ export async function rollupUserStats(chainId: number, now = new Date()): Promis
   for (const callout of callouts) {
     quickExits.set(callout.id, quickExitMinutes(callout));
     oppositeSides.set(callout.id, oppositeSide(callout, positions));
-    const ownerWallet = callout.user.wallets.find(wallet => wallet.address.toLowerCase() === callout.position.owner.toLowerCase());
-    freshWallets.set(callout.id, Boolean(ownerWallet && now.getTime() - ownerWallet.linkedAt.getTime() < FRESH_WALLET_MS));
+    const ownerWallet = callout.user.wallets.find(
+      wallet => wallet.address.toLowerCase() === callout.position.owner.toLowerCase()
+    );
+    freshWallets.set(
+      callout.id,
+      Boolean(ownerWallet && now.getTime() - ownerWallet.linkedAt.getTime() < FRESH_WALLET_MS)
+    );
   }
 
   const rows: Array<{
@@ -161,7 +228,7 @@ export async function rollupUserStats(chainId: number, now = new Date()): Promis
   }> = [];
   for (const window of WINDOWS) {
     const cutoff = windowCutoff(window, now);
-    const byUser = new Map<string, typeof rows[number]>();
+    const byUser = new Map<string, (typeof rows)[number]>();
     for (const callout of callouts) {
       if (cutoff && callout.createdAt < cutoff) continue;
       const row = byUser.get(callout.userId) ?? {
@@ -185,28 +252,47 @@ export async function rollupUserStats(chainId: number, now = new Date()): Promis
       }
       const clock = inRangeRatio(callout, cutoff, now, swapsByPool);
       const previousOpen = Number(row.avgInRange.toString());
-      row.avgInRange = new Prisma.Decimal(previousOpen + Number(clock.inRange) / Math.max(Number(clock.open), 1));
+      row.avgInRange = new Prisma.Decimal(
+        previousOpen + Number(clock.inRange) / Math.max(Number(clock.open), 1)
+      );
       byUser.set(callout.userId, row);
     }
     for (const row of byUser.values()) {
-      const userCallouts = callouts.filter(callout => callout.userId === row.userId && (!cutoff || callout.createdAt >= cutoff));
-      const averageRatio = row.callouts === 0 ? 0 : Number(row.avgInRange.toString()) / row.callouts;
+      const userCallouts = callouts.filter(
+        callout => callout.userId === row.userId && (!cutoff || callout.createdAt >= cutoff)
+      );
+      const averageRatio =
+        row.callouts === 0 ? 0 : Number(row.avgInRange.toString()) / row.callouts;
       row.avgInRange = new Prisma.Decimal((averageRatio * 100).toFixed(2));
-      const size = userCallouts.reduce((sum, callout) => sum + Number((callout.sizeAtPost ?? callout.position.depositedQuote).toString()), 0);
+      const size = userCallouts.reduce(
+        (sum, callout) =>
+          sum + Number((callout.sizeAtPost ?? callout.position.depositedQuote).toString()),
+        0
+      );
       const hasOpposite = userCallouts.some(callout => oppositeSides.get(callout.id) === true);
-      row.score = new Prisma.Decimal(computeCalloutScore({
-        earnedUsdWindow: Number(row.earnedQuote.toString()),
-        sizeUsd: size,
-        inRangeRatioWindow: averageRatio,
-        tailersCount: row.tailers,
-        hasQuickExit: row.quickExits > 0,
-        hasOppositeSideLiquidity: hasOpposite,
-      }).toString());
+      row.score = new Prisma.Decimal(
+        computeCalloutScore({
+          earnedUsdWindow: Number(row.earnedQuote.toString()),
+          sizeUsd: size,
+          inRangeRatioWindow: averageRatio,
+          tailersCount: row.tailers,
+          hasQuickExit: row.quickExits > 0,
+          hasOppositeSideLiquidity: hasOpposite,
+        }).toString()
+      );
       rows.push(row);
     }
-    rows.filter(row => row.window === window.name)
-      .sort((left, right) => right.score.comparedTo(left.score) || right.earnedQuote.comparedTo(left.earnedQuote) || left.userId.localeCompare(right.userId))
-      .forEach((row, index) => { row.rank = index + 1; });
+    rows
+      .filter(row => row.window === window.name)
+      .sort(
+        (left, right) =>
+          right.score.comparedTo(left.score) ||
+          right.earnedQuote.comparedTo(left.earnedQuote) ||
+          left.userId.localeCompare(right.userId)
+      )
+      .forEach((row, index) => {
+        row.rank = index + 1;
+      });
   }
 
   await prisma.$transaction(async transaction => {
@@ -230,7 +316,10 @@ export async function rollupUserStats(chainId: number, now = new Date()): Promis
         update: row,
       });
     }
-    await transaction.indexerHealth.update({ where: { chainId }, data: { lastStatsRollupAt: now } });
+    await transaction.indexerHealth.update({
+      where: { chainId },
+      data: { lastStatsRollupAt: now },
+    });
   });
   return { users: new Set(rows.map(row => row.userId)).size, rows: rows.length };
 }

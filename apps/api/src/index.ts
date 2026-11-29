@@ -16,7 +16,9 @@ import { OutboxWakeup, pruneOutboxEvents } from './core/realtime/outbox.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerCalloutRoutes } from './routes/callouts.js';
 import { registerFeedRoutes } from './routes/feed.js';
+import { registerFemBurnRoutes } from './routes/fem-burn.js';
 import { registerLaunchRoutes } from './routes/launches.js';
+import { registerLaunchpadShareRoutes } from './routes/launchpad-shares.js';
 import { registerPoolCreationRoutes } from './routes/pool-creation.js';
 import { registerPoolRoutes } from './routes/pools.js';
 import { registerPositionActionRoutes } from './routes/position-actions.js';
@@ -60,7 +62,10 @@ export async function createServer(environment = loadApiEnvironment()) {
 
   app.setErrorHandler((error, request, reply) => {
     if ('code' in error && error.code === 'P2024') {
-      request.log.warn({ route: request.routeOptions.url }, 'Database connection pool was temporarily busy.');
+      request.log.warn(
+        { route: request.routeOptions.url },
+        'Database connection pool was temporarily busy.'
+      );
       return reply.status(503).send({ error: 'SERVICE_TEMPORARILY_BUSY' });
     }
     return reply.send(error);
@@ -95,9 +100,7 @@ export async function createServer(environment = loadApiEnvironment()) {
   const outboxWakeup = new OutboxWakeup(environment.DATABASE_URL);
   const chainClient = createApiChainClient({
     RPC_URL: environment.RPC_URL,
-    ...(environment.RPC_FALLBACK_URL
-      ? { RPC_FALLBACK_URL: environment.RPC_FALLBACK_URL }
-      : {}),
+    ...(environment.RPC_FALLBACK_URL ? { RPC_FALLBACK_URL: environment.RPC_FALLBACK_URL } : {}),
   });
   await outboxWakeup.start();
   const retentionTimer = setInterval(
@@ -166,13 +169,35 @@ export async function createServer(environment = loadApiEnvironment()) {
   });
   await registerCalloutRoutes(app, environment.CHAIN_ID);
   await registerFeedRoutes(app, environment.CHAIN_ID);
+  await registerFemBurnRoutes(
+    app,
+    environment.CHAIN_ID,
+    chainClient,
+    environment.FEM_BUYBACK_BURNER_ADDRESS as Address | undefined
+  );
   await registerLaunchRoutes(app, environment.CHAIN_ID, chainClient, {
-    ...(environment.LAUNCHPAD_FACTORY_ADDRESS ? { launchpadFactory: environment.LAUNCHPAD_FACTORY_ADDRESS as Address } : {}),
-    ...(environment.LAUNCH_FACTORY_ADDRESS ? { launchFactory: environment.LAUNCH_FACTORY_ADDRESS as Address } : {}),
-    ...(environment.LAUNCH_IDENTITY_VERIFIER_ADDRESS ? { identityVerifier: environment.LAUNCH_IDENTITY_VERIFIER_ADDRESS as Address } : {}),
-    ...(environment.GRADUATOR_ADDRESS ? { graduator: environment.GRADUATOR_ADDRESS as Address } : {}),
-    ...(environment.LAUNCH_IDENTITY_SIGNER_PRIVATE_KEY ? { identitySignerPrivateKey: environment.LAUNCH_IDENTITY_SIGNER_PRIVATE_KEY as Hex } : {}),
+    ...(environment.LAUNCHPAD_FACTORY_ADDRESS
+      ? { launchpadFactory: environment.LAUNCHPAD_FACTORY_ADDRESS as Address }
+      : {}),
+    ...(environment.LAUNCH_FACTORY_ADDRESS
+      ? { launchFactory: environment.LAUNCH_FACTORY_ADDRESS as Address }
+      : {}),
+    ...(environment.LAUNCH_IDENTITY_VERIFIER_ADDRESS
+      ? { identityVerifier: environment.LAUNCH_IDENTITY_VERIFIER_ADDRESS as Address }
+      : {}),
+    ...(environment.GRADUATOR_ADDRESS
+      ? { graduator: environment.GRADUATOR_ADDRESS as Address }
+      : {}),
+    ...(environment.LAUNCH_IDENTITY_SIGNER_PRIVATE_KEY
+      ? { identitySignerPrivateKey: environment.LAUNCH_IDENTITY_SIGNER_PRIVATE_KEY as Hex }
+      : {}),
   });
+  await registerLaunchpadShareRoutes(
+    app,
+    environment.CHAIN_ID,
+    chainClient,
+    environment.LAUNCHPAD_REVENUE_VAULT_FACTORY_ADDRESS as Address | undefined
+  );
   await registerPoolRoutes(app, environment.CHAIN_ID);
   await registerPoolCreationRoutes(app, environment.CHAIN_ID, chainClient);
   await registerPositionRoutes(app, environment.CHAIN_ID);

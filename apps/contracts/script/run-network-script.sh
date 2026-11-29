@@ -4,10 +4,10 @@ set -euo pipefail
 network="${1:-}"
 operation="${2:-}"
 if [[ "$network" != "testnet" && "$network" != "mainnet" ]]; then
-  echo "usage: ./script/run-network-script.sh <testnet|mainnet> <deploy|safe|timelock|prepare-handover|verify-handover|prepare-accounting|prepare-accounting-schedule|create-initial-pool|prepare-swap-migration|prepare-swap-migration-schedule|verify-swap-migration|prepare-tail-fee-migration|prepare-tail-fee-schedule|verify-tail-fee-migration>" >&2
+  echo "usage: ./script/run-network-script.sh <testnet|mainnet> <deploy|safe|timelock|prepare-handover|verify-handover|prepare-accounting|prepare-accounting-schedule|create-initial-pool|prepare-swap-migration|prepare-swap-migration-schedule|verify-swap-migration|prepare-tail-fee-migration|prepare-tail-fee-schedule|verify-tail-fee-migration|prepare-launchpad-shares|prepare-launchpad-shares-schedule|verify-launchpad-shares|deploy-fem-buyback|prepare-fem-buyback-schedule|verify-fem-buyback>" >&2
   exit 1
 fi
-if [[ "$operation" != "deploy" && "$operation" != "safe" && "$operation" != "timelock" && "$operation" != "prepare-handover" && "$operation" != "verify-handover" && "$operation" != "prepare-accounting" && "$operation" != "prepare-accounting-schedule" && "$operation" != "create-initial-pool" && "$operation" != "prepare-swap-migration" && "$operation" != "prepare-swap-migration-schedule" && "$operation" != "verify-swap-migration" && "$operation" != "prepare-tail-fee-migration" && "$operation" != "prepare-tail-fee-schedule" && "$operation" != "verify-tail-fee-migration" ]]; then
+if [[ "$operation" != "deploy" && "$operation" != "safe" && "$operation" != "timelock" && "$operation" != "prepare-handover" && "$operation" != "verify-handover" && "$operation" != "prepare-accounting" && "$operation" != "prepare-accounting-schedule" && "$operation" != "create-initial-pool" && "$operation" != "prepare-swap-migration" && "$operation" != "prepare-swap-migration-schedule" && "$operation" != "verify-swap-migration" && "$operation" != "prepare-tail-fee-migration" && "$operation" != "prepare-tail-fee-schedule" && "$operation" != "verify-tail-fee-migration" && "$operation" != "prepare-launchpad-shares" && "$operation" != "prepare-launchpad-shares-schedule" && "$operation" != "verify-launchpad-shares" && "$operation" != "deploy-fem-buyback" && "$operation" != "prepare-fem-buyback-schedule" && "$operation" != "verify-fem-buyback" ]]; then
   echo "unsupported deployment operation" >&2
   exit 1
 fi
@@ -80,6 +80,30 @@ case "$operation" in
     ;;
   verify-tail-fee-migration)
     [[ "$network" == "mainnet" ]] || { echo "tail fee migration is mainnet-only" >&2; exit 1; }
-    forge script script/VerifyTailFeeMigration.s.sol:VerifyTailFeeMigration
+    WRITE_TAIL_FEE_VERIFICATION=true forge script script/VerifyTailFeeMigration.s.sol:VerifyTailFeeMigration
+    ;;
+  prepare-launchpad-shares)
+    [[ "$network" == "mainnet" ]] || { echo "launchpad shares deployment is mainnet-only" >&2; exit 1; }
+    WRITE_LAUNCHPAD_SHARES_MANIFEST=true forge script script/PrepareLaunchpadSharesDeployment.s.sol:PrepareLaunchpadSharesDeployment --sender "$DEPLOYER_ADDRESS" --broadcast
+    ;;
+  prepare-launchpad-shares-schedule)
+    [[ "$network" == "mainnet" ]] || { echo "launchpad shares governance is mainnet-only" >&2; exit 1; }
+    WRITE_LAUNCHPAD_SHARES_SCHEDULE=true forge script script/PrepareLaunchpadSharesSchedule.s.sol:PrepareLaunchpadSharesSchedule
+    ;;
+  verify-launchpad-shares)
+    [[ "$network" == "mainnet" ]] || { echo "launchpad shares verification is mainnet-only" >&2; exit 1; }
+    forge script script/VerifyLaunchpadShares.s.sol:VerifyLaunchpadShares
+    ;;
+  deploy-fem-buyback)
+    [[ "$network" == "mainnet" ]] || { echo "FEM buyback deployment is mainnet-only" >&2; exit 1; }
+    WRITE_FEM_BUYBACK_MANIFEST=true forge script script/PrepareFemBuybackDeployment.s.sol:PrepareFemBuybackDeployment --sender "$DEPLOYER_ADDRESS" --broadcast
+    ;;
+  prepare-fem-buyback-schedule)
+    [[ "$network" == "mainnet" ]] || { echo "FEM buyback governance is mainnet-only" >&2; exit 1; }
+    WRITE_FEM_BUYBACK_SCHEDULE=true forge script script/PrepareFemBuybackSchedule.s.sol:PrepareFemBuybackSchedule
+    ;;
+  verify-fem-buyback)
+    [[ "$network" == "mainnet" ]] || { echo "FEM buyback verification is mainnet-only" >&2; exit 1; }
+    forge script script/VerifyFemBuyback.s.sol:VerifyFemBuyback
     ;;
 esac

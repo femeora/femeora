@@ -2,7 +2,9 @@
 
 import {
   ApiFeedSchema,
+  ApiFemBurnSchema,
   ApiLaunchpadSchema,
+  ApiLaunchpadShareActivitySchema,
   ApiLaunchSchema,
   ApiPoolAssetListSchema,
   apiListSchema,
@@ -14,9 +16,11 @@ import { useCallback, useId, useMemo, useState } from 'react';
 import { ArrowRight } from '@/components/ui/icons';
 import { Tabs } from '@/components/ui/Tabs';
 import { CalloutPost } from '@/features/callouts/components/CalloutPost';
+import { BuybackFeedPost } from '@/features/burn/components/BuybackFeedPost';
 import { QuoteCalloutPost } from '@/features/callouts/components/QuoteCalloutPost';
 import { apiFeedCalloutToCallout } from '@/features/callouts/model/fromApi';
 import { LaunchCard } from '@/features/launch/components/LaunchCard';
+import { LaunchpadShareActivityPost } from '@/features/launch/components/LaunchpadShareActivityPost';
 import {
   LaunchpadCreatedPost,
   LaunchpadQuotePost,
@@ -109,14 +113,32 @@ export function FeedScreen() {
   const mutateLaunches = launches.mutate;
   const launchpads = useApiResource('/v1/launchpads', apiListSchema(ApiLaunchpadSchema));
   const mutateLaunchpads = launchpads.mutate;
+  const shareActivity = useApiResource(
+    tab === 'callouts' && side === 'all'
+      ? `/v1/launchpad-shares/activity?limit=20${launchpadFilter ? `&launchpad=${encodeURIComponent(launchpadFilter)}` : ''}`
+      : null,
+    ApiLaunchpadShareActivitySchema
+  );
+  const mutateShareActivity = shareActivity.mutate;
+  const burnActivity = useApiResource(
+    tab === 'callouts' && side === 'all' && !launchpadFilter ? '/v1/fem/burn' : null,
+    ApiFemBurnSchema
+  );
+  const mutateBurnActivity = burnActivity.mutate;
   const assets = useApiResource('/v1/pool-assets', ApiPoolAssetListSchema);
   const assetsByAddress = useMemo(
     () => new Map((assets.data?.data ?? []).map(asset => [asset.address.toLowerCase(), asset])),
     [assets.data]
   );
   const refresh = useCallback(async () => {
-    await Promise.all([mutate(), mutateLaunches(), mutateLaunchpads()]);
-  }, [mutate, mutateLaunches, mutateLaunchpads]);
+    await Promise.all([
+      mutate(),
+      mutateLaunches(),
+      mutateLaunchpads(),
+      mutateShareActivity(),
+      mutateBurnActivity(),
+    ]);
+  }, [mutate, mutateLaunches, mutateLaunchpads, mutateShareActivity, mutateBurnActivity]);
   const { pendingCount, streamError, release } = useFeedRealtime(refresh);
   const visible = useMemo(
     () =>
@@ -170,6 +192,18 @@ export function FeedScreen() {
                     ]
                   : []),
               ]),
+              ...(shareActivity.data?.data ?? []).map(activity => ({
+                kind: 'launchpad-share' as const,
+                id: activity.id,
+                createdAt: activity.createdAt,
+                activity,
+              })),
+              ...(burnActivity.data?.executions ?? []).map(execution => ({
+                kind: 'fem-buyback' as const,
+                id: execution.transactionHash,
+                createdAt: execution.timestamp,
+                execution,
+              })),
             ]
           : []),
         ...visible.flatMap(callout => [
@@ -187,7 +221,15 @@ export function FeedScreen() {
       ].sort(
         (left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()
       ),
-    [launches.data, launchpadFilter, launchpads.data, side, visible]
+    [
+      burnActivity.data,
+      launches.data,
+      launchpadFilter,
+      launchpads.data,
+      shareActivity.data,
+      side,
+      visible,
+    ]
   );
   const ownIds = new Set(
     (data?.data ?? []).filter(callout => callout.user.id === user?.id).map(callout => callout.id)
@@ -303,6 +345,13 @@ export function FeedScreen() {
                   <div key={`${item.kind}:${item.id}`} className="border-b border-line p-4">
                     <LaunchCard launch={item.launch} variant={item.kind} />
                   </div>
+                ) : item.kind === 'launchpad-share' ? (
+                  <LaunchpadShareActivityPost
+                    key={`launchpad-share:${item.id}`}
+                    activity={item.activity}
+                  />
+                ) : item.kind === 'fem-buyback' ? (
+                  <BuybackFeedPost key={`fem-buyback:${item.id}`} execution={item.execution} />
                 ) : item.kind === 'callout' ? (
                   <CalloutPost
                     key={`callout:${item.id}`}

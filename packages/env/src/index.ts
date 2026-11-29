@@ -88,9 +88,14 @@ const apiSchema = commonSchema
     LAUNCH_FACTORY_ADDRESS: optionalAddress,
     LAUNCH_IDENTITY_VERIFIER_ADDRESS: optionalAddress,
     GRADUATOR_ADDRESS: optionalAddress,
+    LAUNCHPAD_REVENUE_VAULT_FACTORY_ADDRESS: optionalAddress,
+    FEM_BUYBACK_BURNER_ADDRESS: optionalAddress,
     LAUNCH_IDENTITY_SIGNER_PRIVATE_KEY: z.preprocess(
       emptyToUndefined,
-      z.string().regex(/^0x[a-fA-F0-9]{64}$/).optional()
+      z
+        .string()
+        .regex(/^0x[a-fA-F0-9]{64}$/)
+        .optional()
     ),
   })
   .superRefine((value, context) => {
@@ -116,7 +121,10 @@ const apiSchema = commonSchema
         message: 'all Launch contract addresses must be configured together',
       });
     }
-    if (configuredLaunchAddresses === launchAddresses.length && !value.LAUNCH_IDENTITY_SIGNER_PRIVATE_KEY) {
+    if (
+      configuredLaunchAddresses === launchAddresses.length &&
+      !value.LAUNCH_IDENTITY_SIGNER_PRIVATE_KEY
+    ) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['LAUNCH_IDENTITY_SIGNER_PRIVATE_KEY'],
@@ -156,6 +164,7 @@ const indexerSchema = commonSchema
   .extend({
     DATABASE_URL: databaseUrl,
     RPC_INDEXER: configuredUrl,
+    FUNDING_HISTORY_RPC_URL: optionalUrl,
     INDEXER_CONFIRMATIONS: z.coerce.number().int().min(1).max(1_024),
     INDEXER_POLL_INTERVAL_MS: z.coerce.number().int().min(250).max(60_000),
     INDEXER_BATCH_SIZE: z.coerce.number().int().min(1).max(10_000),
@@ -163,6 +172,8 @@ const indexerSchema = commonSchema
     LAUNCHPAD_REGISTRY_ADDRESS: optionalAddress,
     LAUNCH_FACTORY_ADDRESS: optionalAddress,
     GRADUATOR_ADDRESS: optionalAddress,
+    LAUNCHPAD_REVENUE_VAULT_FACTORY_ADDRESS: optionalAddress,
+    FEM_BUYBACK_BURNER_ADDRESS: optionalAddress,
   })
   .superRefine((value, context) => {
     validateCommon(value, context);

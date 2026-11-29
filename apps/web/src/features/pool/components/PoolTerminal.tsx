@@ -1,7 +1,7 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useToast } from '@/components/feedback/toast';
 import type { Callout } from '@/features/callouts/model/callout';
@@ -51,14 +51,17 @@ export function PoolTerminal({
   priceWarning,
 }: PoolTerminalProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const showToast = useToast(state => state.show);
   const [interval, setChartInterval] = useState<ChartInterval>('1h');
   const [unit, setUnit] = useState<ValueUnit>(pool.marketCapAvailable ? 'mcap' : 'price');
   const [showCallouts, setShowCallouts] = useState(true);
   const [showBins, setShowBins] = useState(true);
+  const [resetViewKey, setResetViewKey] = useState(0);
   const [chartSource, setChartSource] = useState<'combined' | 'pool' | 'reference'>('combined');
   const [panelTab, setPanelTab] = useState<PanelTab>('create');
   const position = usePositionDraft(pool);
+  const migrationApplied = useRef(false);
   const { own } = useAllCallouts(false);
   const referenceAvailable = candlesBySource.reference[interval].length > 0;
   const candles = useMemo(() => {
@@ -68,6 +71,39 @@ export function PoolTerminal({
       ? candlesBySource.reference[interval]
       : candlesBySource.pool[interval];
   }, [candlesBySource, chartSource, interval]);
+  useEffect(() => {
+    if (migrationApplied.current || !searchParams.get('migrateFrom') || pool.type !== 'DLMM') return;
+    const shape = searchParams.get('shape');
+    const minPct = Number(searchParams.get('minPct'));
+    const maxPct = Number(searchParams.get('maxPct'));
+    const amountX = searchParams.get('amountX') ?? '';
+    const amountY = searchParams.get('amountY') ?? '';
+    if (!['spot', 'curve', 'bid-ask'].includes(shape ?? '') || !Number.isFinite(minPct) || !Number.isFinite(maxPct)) return;
+    const exact = toContractBinBounds(
+      pool.baseIsTokenX,
+      pool.activeBinId,
+      { minPct, maxPct },
+      pool.binStepBps,
+    );
+    const visible = fromContractBinBounds(
+      pool.baseIsTokenX,
+      pool.activeBinId,
+      exact,
+      pool.binStepBps,
+    );
+    position.dispatch({
+      type: 'apply', shape: shape as 'spot' | 'curve' | 'bid-ask',
+      ...visible, ...exact, presetId: null,
+    });
+    position.dispatch({
+      type: 'amount', token: pool.baseIsTokenX ? 'baseAmount' : 'quoteAmount', value: amountX,
+    });
+    position.dispatch({
+      type: 'amount', token: pool.baseIsTokenX ? 'quoteAmount' : 'baseAmount', value: amountY,
+    });
+    setPanelTab('create');
+    migrationApplied.current = true;
+  }, [pool, position, searchParams]);
 
   useEffect(() => {
     let refreshTimer: number | null = null;
@@ -215,6 +251,13 @@ export function PoolTerminal({
             ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }}
       />
+      {searchParams.get('migrateFrom') ? (
+        <div className="border border-signal/40 bg-signal/5 p-4 text-sm text-muted">
+          <span className="t-label mr-2 text-signal">Migration step 2</span>
+          Review the prefilled replacement position, then approve and create it. Amounts use the
+          conservative minimum from the confirmed legacy close.
+        </div>
+      ) : null}
       <MarketStrips stats={stats} />
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px] xl:grid-rows-[auto_1fr]">
@@ -232,6 +275,7 @@ export function PoolTerminal({
             source={chartSource}
             onSourceChange={setChartSource}
             referenceAvailable={referenceAvailable}
+            onResetZoom={() => setResetViewKey(value => value + 1)}
           />
           <div className="mb-2 flex items-center gap-2 text-[0.6875rem] uppercase tracking-[0.12em] text-faint">
             <span className="inline-block size-1.5 rounded-full bg-signal" />
@@ -275,6 +319,7 @@ export function PoolTerminal({
               }
               callouts={own.concat(callouts)}
               showCallouts={showCallouts}
+              resetViewKey={resetViewKey}
             />
           </div>
         </section>

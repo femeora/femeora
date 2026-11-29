@@ -19,7 +19,7 @@ contract PositionManagerV2 is IPositionManagerV2, ProtocolAccess, UUPSUpgradeabl
     using TokenTransfer for address;
 
     uint16 public constant BPS_DENOMINATOR = 10_000;
-    string public constant name = "Fomeora Liquidity Position";
+    string public constant name = "Femeora Liquidity Position";
     string public constant symbol = "FLP";
 
     error InvalidPool();

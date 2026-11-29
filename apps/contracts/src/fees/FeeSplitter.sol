@@ -52,6 +52,7 @@ contract FeeSplitter is ProtocolAccess, UUPSUpgradeable, ReentrancyGuard {
     mapping(address token => uint256 amount) public reservedRewards;
     mapping(uint256 tailPositionId => uint256 amount) public claimedProtocolBasis0;
     mapping(uint256 tailPositionId => uint256 amount) public claimedProtocolBasis1;
+    address public buybackBurner;
 
     event TreasuryUpdated(address indexed previousTreasury, address indexed treasury);
     event TailRewardUpdated(uint16 previousBps, uint16 bps);
@@ -72,6 +73,7 @@ contract FeeSplitter is ProtocolAccess, UUPSUpgradeable, ReentrancyGuard {
         uint256 treasuryAmount,
         uint256 rewardReserve
     );
+    event BuybackBurnerUpdated(address indexed previousBuybackBurner, address indexed buybackBurner);
 
     constructor() { _disableInitializers(); }
 
@@ -101,6 +103,13 @@ contract FeeSplitter is ProtocolAccess, UUPSUpgradeable, ReentrancyGuard {
         address previous = positionManager;
         positionManager = positionManager_;
         emit PositionManagerUpdated(previous, positionManager_);
+    }
+
+    function setBuybackBurner(address buybackBurner_) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (buybackBurner_ == address(0)) revert InvalidConfiguration();
+        address previous = buybackBurner;
+        buybackBurner = buybackBurner_;
+        emit BuybackBurnerUpdated(previous, buybackBurner_);
     }
 
     /// @notice Legacy distribution path. Amounts without a canonical source position
@@ -189,7 +198,7 @@ contract FeeSplitter is ProtocolAccess, UUPSUpgradeable, ReentrancyGuard {
         reward = eligible ? amount * tailRewardBps / BPS_DENOMINATOR : 0;
         treasuryAmount = amount - reward;
         if (reward != 0) token.pushExact(referrer, reward);
-        token.pushExact(treasury, treasuryAmount);
+        _sendProtocolRemainder(token, treasuryAmount);
     }
 
     function _reserveCollectedFee(address pool, address token, uint256 amount) private {
@@ -197,7 +206,7 @@ contract FeeSplitter is ProtocolAccess, UUPSUpgradeable, ReentrancyGuard {
         uint256 rewardReserve = amount * tailRewardBps / BPS_DENOMINATOR;
         uint256 treasuryAmount = amount - rewardReserve;
         if (rewardReserve != 0) reservedRewards[token] += rewardReserve;
-        if (treasuryAmount != 0) token.pushExact(treasury, treasuryAmount);
+        if (treasuryAmount != 0) _sendProtocolRemainder(token, treasuryAmount);
         emit PoolProtocolFeesCollected(pool, token, amount, treasuryAmount, rewardReserve);
     }
 
@@ -223,8 +232,12 @@ contract FeeSplitter is ProtocolAccess, UUPSUpgradeable, ReentrancyGuard {
         uint256 reserve = reservedRewards[token];
         if (reward > reserve) revert InsufficientRewardReserve();
         reservedRewards[token] = reserve - reward;
-        address recipient = eligible ? referrer : treasury;
+        address recipient = eligible ? referrer : _protocolRemainderRecipient();
         token.pushExact(recipient, reward);
+        if (!eligible && buybackBurner != address(0)) {
+            (bool success,) = buybackBurner.call(abi.encodeWithSignature("notifyReceived(address)", token));
+            if (!success) revert InvalidConfiguration();
+        }
         emit FeesDistributed(token, referrer, eligible ? 0 : reward, eligible ? reward : 0);
         emit TailFeesDistributed(
             token,
@@ -234,6 +247,20 @@ contract FeeSplitter is ProtocolAccess, UUPSUpgradeable, ReentrancyGuard {
             eligible ? reward : 0,
             eligible
         );
+    }
+
+    function _sendProtocolRemainder(address token, uint256 amount) private {
+        address recipient = _protocolRemainderRecipient();
+        token.pushExact(recipient, amount);
+        if (buybackBurner != address(0)) {
+            (bool success,) = recipient.call(abi.encodeWithSignature("notifyReceived(address)", token));
+            if (!success) revert InvalidConfiguration();
+        }
+    }
+
+    function _protocolRemainderRecipient() private view returns (address) {
+        address burner = buybackBurner;
+        return burner == address(0) ? treasury : burner;
     }
 
     function _isEligibleReferrer(address referrer, uint256 referrerPositionId) internal view returns (bool) {

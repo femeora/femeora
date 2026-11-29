@@ -50,6 +50,11 @@ const rebalanceIntentSchema = z.object({
   chainId: z.number().int().positive(),
   positionId: positionIdSchema,
 });
+const migrationIntentSchema = z.object({
+  chainId: z.number().int().positive(),
+  sourceCalloutId: z.string().uuid(),
+  targetPool: addressSchema,
+});
 const captionBodySchema = z.object({ caption: captionSchema.nullable() });
 const replyBodySchema = z.object({
   body: captionSchema,
@@ -97,7 +102,7 @@ async function createStatsEvent(
     transaction.repost.count({ where: { calloutId } }),
     transaction.reply.count({ where: { calloutId, hidden: false, kind: 'reply' } }),
     transaction.reply.count({ where: { calloutId, hidden: false, kind: 'quote' } }),
-    transaction.tail.count({ where: { calloutId } }),
+    transaction.tail.count({ where: { calloutId, selfTail: false } }),
     transaction.viewDaily.count({ where: { calloutId } }),
   ]);
   await transaction.outboxEvent.create({
@@ -215,6 +220,70 @@ export async function registerCalloutRoutes(app: FastifyInstance, chainId: numbe
       return reply
         .status(201)
         .send({ intentId: intent.id, tag, expiresAt: expiresAt.toISOString() });
+    }
+  );
+
+  app.post(
+    '/v1/callouts/migration-intent',
+    { config: { rateLimit: { max: 20, timeWindow: '1 hour' } } },
+    async (request, reply) => {
+      const session = await requireSession(request, reply);
+      if (!session) return;
+      const parsed = migrationIntentSchema.safeParse(request.body);
+      if (!parsed.success || parsed.data.chainId !== chainId) {
+        return reply.status(400).send({ error: 'INVALID_MIGRATION_INTENT' });
+      }
+      const [source, target] = await Promise.all([
+        prisma.callout.findFirst({
+          where: {
+            id: parsed.data.sourceCalloutId,
+            chainId,
+            userId: session.userId,
+            canonical: true,
+            hidden: false,
+            deletedAt: null,
+          },
+          select: {
+            id: true,
+            caption: true,
+            showSize: true,
+            position: { select: { owner: true } },
+            pool: { select: { canonical: true, tokenX: true, tokenY: true } },
+          },
+        }),
+        prisma.pool.findFirst({
+          where: { chainId, address: parsed.data.targetPool, canonical: true, visible: true },
+          select: { id: true, tokenX: true, tokenY: true },
+        }),
+      ]);
+      if (!source || !target || source.pool.canonical) {
+        return reply.status(404).send({ error: 'MIGRATION_SOURCE_NOT_FOUND' });
+      }
+      if (!session.user.wallets.some(wallet => wallet.address === source.position.owner.toLowerCase())) {
+        return reply.status(403).send({ error: 'POSITION_OWNERSHIP_REQUIRED' });
+      }
+      const sourceTokens = [source.pool.tokenX, source.pool.tokenY].map(value => value.toLowerCase()).sort();
+      const targetTokens = [target.tokenX, target.tokenY].map(value => value.toLowerCase()).sort();
+      if (sourceTokens[0] !== targetTokens[0] || sourceTokens[1] !== targetTokens[1]) {
+        return reply.status(409).send({ error: 'MIGRATION_PAIR_MISMATCH' });
+      }
+      const tag = createBytes32Tag();
+      const expiresAt = new Date(Date.now() + INTENT_TTL_SECONDS * 1_000);
+      const intent = await prisma.calloutIntent.create({
+        data: {
+          userId: session.userId,
+          chainId,
+          poolId: target.id,
+          caption: source.caption,
+          showSize: source.showSize,
+          tag,
+          kind: 'migration',
+          sourceCalloutId: source.id,
+          mode: 'legacy-pool',
+          expiresAt,
+        },
+      });
+      return reply.status(201).send({ intentId: intent.id, tag, expiresAt: expiresAt.toISOString() });
     }
   );
 
