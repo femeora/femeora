@@ -1,6 +1,6 @@
 'use client';
 
-import { Download, Share, X } from 'lucide-react';
+import { Check, Compass, Download, Share, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
@@ -18,6 +18,9 @@ function isStandalone() {
 export function PwaBootstrap() {
   const [prompt, setPrompt] = useState<InstallPromptEvent | null>(null);
   const [showIos, setShowIos] = useState(false);
+  const [isIosSafari, setIsIosSafari] = useState(false);
+  const [safariUrl, setSafariUrl] = useState('https://femeora.tech');
+  const [linkCopied, setLinkCopied] = useState(false);
   const [dismissed, setDismissed] = useState(true);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -27,8 +30,13 @@ export function PwaBootstrap() {
     }
     if (isStandalone()) return;
     const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    const safari = ios
+      && /Safari/i.test(navigator.userAgent)
+      && !/(CriOS|FxiOS|EdgiOS|OPiOS)/i.test(navigator.userAgent);
     const remembered = window.localStorage.getItem('femeora.install.dismissed') === '1';
     setShowIos(ios);
+    setIsIosSafari(safari);
+    setSafariUrl(`x-safari-${window.location.href}`);
     setDismissed(remembered);
     const onPrompt = (event: Event) => {
       event.preventDefault();
@@ -53,6 +61,17 @@ export function PwaBootstrap() {
       return;
     }
     if (showIos) dialogRef.current?.showModal();
+  };
+
+  const openInSafari = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 2_500);
+    } catch {
+      // The Safari handoff can still proceed when clipboard access is unavailable.
+    }
+    window.location.href = safariUrl;
   };
 
   const visible = !dismissed && Boolean(prompt || showIos);
@@ -85,7 +104,20 @@ export function PwaBootstrap() {
             </button>
           </header>
           <ol className="mt-6 grid gap-4 text-sm text-muted">
-            <li className="flex gap-3"><Share aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-fg" /><span>Open Femeora in Safari and tap the Share button.</span></li>
+            {!isIosSafari ? (
+              <li className="grid gap-3 rounded-[2px] border border-line bg-bg p-4">
+                <div className="flex gap-3">
+                  <Compass aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-fg" />
+                  <span>Home Screen installation is completed in Safari. Open this same page there first.</span>
+                </div>
+                <Button variant="primary" onClick={() => void openInSafari()} className="min-h-11 w-full px-4">
+                  {linkCopied ? <Check aria-hidden="true" className="mr-2 size-4" /> : <Compass aria-hidden="true" className="mr-2 size-4" />}
+                  {linkCopied ? 'Link copied — open Safari' : 'Open in Safari'}
+                </Button>
+                <span className="text-xs text-muted">If iOS keeps you in Chrome, the page link is copied. Open Safari and paste it into the address bar.</span>
+              </li>
+            ) : null}
+            <li className="flex gap-3"><Share aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-fg" /><span>{isIosSafari ? 'Tap' : 'In Safari, tap'} the Share button.</span></li>
             <li className="flex gap-3"><Download aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-fg" /><span>Select <strong className="text-fg">Add to Home Screen</strong>, then confirm Add.</span></li>
           </ol>
         </section>

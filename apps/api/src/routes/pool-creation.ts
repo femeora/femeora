@@ -20,6 +20,12 @@ const requestSchema = z.object({
   wallet: address,
 }).strict();
 const pairReferenceQuerySchema = z.object({ tokenA: address, tokenB: address }).strict();
+const ASSET_CACHE_PERSIST_INTERVAL_MS = 15 * 60_000;
+
+let onchainAssetPersistAttemptedAt = 0;
+let onchainAssetPersistPromise: Promise<void> | null = null;
+let robinhoodAssetPersistAttemptedAt = 0;
+let robinhoodAssetPersistPromise: Promise<void> | null = null;
 
 type PairPool = {
   id: string;
@@ -83,6 +89,18 @@ async function persistRobinhoodAssets(stocks: Awaited<ReturnType<typeof robinhoo
   })));
 }
 
+function persistRobinhoodAssetsIfDue(stocks: Awaited<ReturnType<typeof robinhoodAssets>>) {
+  const now = Date.now();
+  if (
+    robinhoodAssetPersistPromise
+    || now - robinhoodAssetPersistAttemptedAt < ASSET_CACHE_PERSIST_INTERVAL_MS
+  ) return robinhoodAssetPersistPromise;
+  robinhoodAssetPersistAttemptedAt = now;
+  robinhoodAssetPersistPromise = persistRobinhoodAssets(stocks)
+    .finally(() => { robinhoodAssetPersistPromise = null; });
+  return robinhoodAssetPersistPromise;
+}
+
 export async function registerPoolCreationRoutes(app: FastifyInstance, chainId: number, client: ApiChainClient) {
   const deployment = tryGetFomeoraDeployment(chainId);
 
@@ -98,25 +116,37 @@ export async function registerPoolCreationRoutes(app: FastifyInstance, chainId: 
       ...asset, chainId, logoUrl: null, category: asset.symbol.toUpperCase().includes('USD') ? 'stablecoin' as const : 'crypto' as const,
       executable: true, source: 'chain' as const, isin: null, tradingStatus: null, currentMultiplier: null,
     }));
-    void prisma.$transaction(chainAssets.map(asset => prisma.assetCatalog.upsert({
-      where: { chainId_address: { chainId, address: asset.address.toLowerCase() } },
-      create: {
-        chainId, address: asset.address.toLowerCase(), source: 'chain', symbol: asset.symbol,
-        name: asset.name, decimals: asset.decimals, totalSupplyRaw: asset.totalSupplyRaw,
-        totalSupplyUpdatedAt: new Date(),
-        logoUrl: null, category: asset.category, status: 'ASSET_STATUS_ACTIVE', sourceUpdatedAt: new Date(),
-      },
-      update: {
-        symbol: asset.symbol, name: asset.name, decimals: asset.decimals,
-        totalSupplyRaw: asset.totalSupplyRaw, totalSupplyUpdatedAt: new Date(), sourceUpdatedAt: new Date(),
-      },
-    }))).catch(error => app.log.warn({ error }, 'Unable to refresh on-chain token supply cache'));
+    const now = Date.now();
+    if (
+      !onchainAssetPersistPromise
+      && now - onchainAssetPersistAttemptedAt >= ASSET_CACHE_PERSIST_INTERVAL_MS
+    ) {
+      onchainAssetPersistAttemptedAt = now;
+      onchainAssetPersistPromise = prisma.$transaction(chainAssets.map(asset => prisma.assetCatalog.upsert({
+        where: { chainId_address: { chainId, address: asset.address.toLowerCase() } },
+        create: {
+          chainId, address: asset.address.toLowerCase(), source: 'chain', symbol: asset.symbol,
+          name: asset.name, decimals: asset.decimals, totalSupplyRaw: asset.totalSupplyRaw,
+          totalSupplyUpdatedAt: new Date(),
+          logoUrl: null, category: asset.category, status: 'ASSET_STATUS_ACTIVE', sourceUpdatedAt: new Date(),
+        },
+        update: {
+          symbol: asset.symbol, name: asset.name, decimals: asset.decimals,
+          totalSupplyRaw: asset.totalSupplyRaw, totalSupplyUpdatedAt: new Date(), sourceUpdatedAt: new Date(),
+        },
+      })))
+        .then(() => undefined)
+        .finally(() => { onchainAssetPersistPromise = null; });
+      void onchainAssetPersistPromise.catch(error => {
+        app.log.warn({ error }, 'Unable to refresh on-chain token supply cache');
+      });
+    }
     let stocks;
     try {
       stocks = await robinhoodAssets(chainId);
       // Catalog persistence must not hold the user-facing request open. The
       // database is a resilience cache; the fetched catalog can be returned now.
-      void persistRobinhoodAssets(stocks).catch(error => {
+      void persistRobinhoodAssetsIfDue(stocks)?.catch(error => {
         app.log.warn({ error }, 'Unable to refresh the Robinhood asset cache');
       });
     } catch {
