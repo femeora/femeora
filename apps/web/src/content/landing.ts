@@ -58,6 +58,7 @@ export const site = {
 } as const;
 
 export const navLinks: readonly NavLink[] = [
+  { label: 'Burn', href: '/burn' },
   { label: 'Docs', href: '/docs' },
   { label: 'Callouts', href: '/#callouts' },
   { label: 'Tail', href: '/#tail' },

@@ -1,6 +1,7 @@
 import {
   BookOpen,
   CandlestickChart,
+  Flame,
   LayoutList,
   Rocket,
   Trophy,
@@ -23,5 +24,6 @@ export const appNav: readonly AppNavItem[] = [
   { label: 'Launch', shortLabel: 'Launch', href: '/launchpads', icon: Rocket },
   { label: 'Leaderboard', shortLabel: 'Ranks', href: '/leaderboard', icon: Trophy },
   { label: 'Portfolio', shortLabel: 'Wallet', href: '/portfolio', icon: Wallet },
+  { label: 'Burn', shortLabel: 'Burn', href: '/burn', icon: Flame },
   { label: 'Docs', shortLabel: 'Docs', href: '/docs', icon: BookOpen },
 ];

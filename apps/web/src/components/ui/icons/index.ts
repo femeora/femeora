@@ -16,6 +16,7 @@ export {
   Ellipsis,
   ExternalLink,
   Eye,
+  Flame,
   Heart,
   LayoutList,
   LogOut,
