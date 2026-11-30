@@ -20,6 +20,7 @@ export function PredictionLiquidityPanel({ market }: { market: ApiPredictionMark
   const [upperBin, setUpperBin] = useState(Math.min(99, market.activeBin + 5));
   const [outcomeAmount, setOutcomeAmount] = useState('10');
   const [collateralAmount, setCollateralAmount] = useState('10');
+  const [positionId, setPositionId] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -31,7 +32,7 @@ export function PredictionLiquidityPanel({ market }: { market: ApiPredictionMark
     try {
       const prepared = await browserApiRequest(`/v1/markets/${market.id}/liquidity/prepare`, ApiPredictionActionPreparationSchema, {
         method: 'POST',
-        body: { walletAddress: wallet.account, action, lowerBin, upperBin, outcomeAmount, collateralAmount },
+        body: { walletAddress: wallet.account, action, lowerBin, upperBin, outcomeAmount, collateralAmount, ...(action === 'remove' ? { positionId } : {}) },
       });
       for (const approval of prepared.approvals ?? []) {
         const hash = await sendPreparedTransaction(approval, wallet.account);
@@ -60,11 +61,11 @@ export function PredictionLiquidityPanel({ market }: { market: ApiPredictionMark
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <label><span className="t-label text-muted">Lower probability · %</span><input className="glass-control mt-2 min-h-11 w-full px-3" type="number" min="1" max="99" value={lowerBin} onChange={e => setLowerBin(Number(e.target.value))} /></label>
         <label><span className="t-label text-muted">Upper probability · %</span><input className="glass-control mt-2 min-h-11 w-full px-3" type="number" min="1" max="99" value={upperBin} onChange={e => setUpperBin(Number(e.target.value))} /></label>
-        {action === 'add' ? <><label><span className="t-label text-muted">YES amount</span><input className="glass-control mt-2 min-h-11 w-full px-3" inputMode="decimal" value={outcomeAmount} onChange={e => setOutcomeAmount(e.target.value)} /></label><label><span className="t-label text-muted">USDG amount</span><input className="glass-control mt-2 min-h-11 w-full px-3" inputMode="decimal" value={collateralAmount} onChange={e => setCollateralAmount(e.target.value)} /></label></> : null}
+        {action === 'add' ? <><label><span className="t-label text-muted">YES amount</span><input className="glass-control mt-2 min-h-11 w-full px-3" inputMode="decimal" value={outcomeAmount} onChange={e => setOutcomeAmount(e.target.value)} /></label><label><span className="t-label text-muted">USDG amount</span><input className="glass-control mt-2 min-h-11 w-full px-3" inputMode="decimal" value={collateralAmount} onChange={e => setCollateralAmount(e.target.value)} /></label></> : <label className="sm:col-span-2"><span className="t-label text-muted">Position ID</span><input className="glass-control mt-2 min-h-11 w-full px-3" inputMode="numeric" value={positionId} onChange={e => setPositionId(e.target.value.replace(/\D/g, ''))} placeholder="Select a position from the Positions tab" /></label>}
       </div>
       <p className="mt-4 border border-down/40 bg-down/5 p-3 text-xs leading-relaxed text-muted">Prediction LPs can finish entirely on the losing side. If YES resolves at 100%, YES asks sold below settlement and the difference is not recoverable.</p>
       {message ? <p className="mt-3 text-sm text-muted">{message}</p> : null}
-      <Button className="mt-4 w-full" variant="primary" disabled={busy || lowerBin > upperBin} onClick={() => void execute()}>{busy ? 'Confirming…' : wallet.account ? `${action === 'add' ? 'Review liquidity' : market.state === 'resolved' ? 'Remove & redeem' : 'Remove full range'}` : 'Connect wallet'}</Button>
+      <Button className="mt-4 w-full" variant="primary" disabled={busy || lowerBin > upperBin || (action === 'remove' && !positionId)} onClick={() => void execute()}>{busy ? 'Confirming…' : wallet.account ? `${action === 'add' ? 'Review liquidity' : market.state === 'resolved' ? 'Remove & redeem' : 'Remove full range'}` : 'Connect wallet'}</Button>
     </div>
   );
 }

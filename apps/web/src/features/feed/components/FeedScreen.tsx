@@ -7,6 +7,7 @@ import {
   ApiLaunchpadShareActivitySchema,
   ApiLaunchSchema,
   ApiPoolAssetListSchema,
+  ApiPredictionMarketListSchema,
   apiListSchema,
 } from '@fomeora/types';
 import Link from 'next/link';
@@ -25,6 +26,7 @@ import {
   LaunchpadQuotePost,
 } from '@/features/launch/components/LaunchpadCreatedPost';
 import { LaunchpadShareActivityPost } from '@/features/launch/components/LaunchpadShareActivityPost';
+import { PredictionMarketCreatedPost } from '@/features/prediction/PredictionMarketCreatedPost';
 import { useSession } from '@/features/session/store';
 import { useApiResource } from '@/lib/api/useApiResource';
 
@@ -125,6 +127,11 @@ export function FeedScreen() {
     ApiFemBurnSchema
   );
   const mutateBurnActivity = burnActivity.mutate;
+  const predictionMarkets = useApiResource(
+    tab === 'callouts' && side === 'all' && !launchpadFilter ? '/v1/markets' : null,
+    ApiPredictionMarketListSchema
+  );
+  const mutatePredictionMarkets = predictionMarkets.mutate;
   const assets = useApiResource('/v1/pool-assets', ApiPoolAssetListSchema);
   const assetsByAddress = useMemo(
     () => new Map((assets.data?.data ?? []).map(asset => [asset.address.toLowerCase(), asset])),
@@ -137,8 +144,9 @@ export function FeedScreen() {
       mutateLaunchpads(),
       mutateShareActivity(),
       mutateBurnActivity(),
+      mutatePredictionMarkets(),
     ]);
-  }, [mutate, mutateLaunches, mutateLaunchpads, mutateShareActivity, mutateBurnActivity]);
+  }, [mutate, mutateLaunches, mutateLaunchpads, mutateShareActivity, mutateBurnActivity, mutatePredictionMarkets]);
   const { pendingCount, streamError, release } = useFeedRealtime(refresh);
   const visible = useMemo(
     () =>
@@ -204,6 +212,12 @@ export function FeedScreen() {
                 createdAt: execution.timestamp,
                 execution,
               })),
+              ...(predictionMarkets.data?.data ?? []).map(market => ({
+                kind: 'prediction-market' as const,
+                id: market.id,
+                createdAt: market.createdAt,
+                market,
+              })),
             ]
           : []),
         ...visible.flatMap(callout => [
@@ -226,6 +240,7 @@ export function FeedScreen() {
       launches.data,
       launchpadFilter,
       launchpads.data,
+      predictionMarkets.data,
       shareActivity.data,
       side,
       visible,
@@ -352,6 +367,8 @@ export function FeedScreen() {
                   />
                 ) : item.kind === 'fem-buyback' ? (
                   <BuybackFeedPost key={`fem-buyback:${item.id}`} execution={item.execution} />
+                ) : item.kind === 'prediction-market' ? (
+                  <PredictionMarketCreatedPost key={`prediction-market:${item.id}`} market={item.market} />
                 ) : item.kind === 'callout' ? (
                   <CalloutPost
                     key={`callout:${item.id}`}

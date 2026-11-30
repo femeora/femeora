@@ -41,6 +41,22 @@ export type ApiPredictionMarket = z.infer<typeof ApiPredictionMarketSchema>;
 
 export const ApiPredictionMarketListSchema = z.object({ data: z.array(ApiPredictionMarketSchema) });
 
+export const ApiPredictionPositionSchema = z.object({
+  id: z.string().regex(/^\d+$/),
+  marketId: z.string().regex(/^\d+$/),
+  owner: AddressSchema,
+  pool: AddressSchema,
+  lowerBin: z.number().int().positive(),
+  upperBin: z.number().int().positive(),
+  referrer: AddressSchema.nullable(),
+  sourcePositionId: z.string().regex(/^\d+$/).nullable(),
+  open: z.boolean(),
+  createdAt: z.string().datetime(),
+  transactionHash: z.string().regex(/^0x[a-fA-F0-9]{64}$/),
+});
+export const ApiPredictionPositionListSchema = z.object({ data: z.array(ApiPredictionPositionSchema) });
+export type ApiPredictionPosition = z.infer<typeof ApiPredictionPositionSchema>;
+
 export const ApiPredictionCandleSchema = z.object({
   time: z.string().datetime(),
   open: z.number().min(0).max(100),

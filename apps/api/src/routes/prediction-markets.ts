@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { encodeFunctionData, erc20Abi, formatUnits, getAddress, keccak256, parseAbi, parseAbiItem, parseUnits, stringToHex, toHex, type Address, type Hex } from 'viem';
+import { encodeFunctionData, erc20Abi, formatUnits, getAddress, parseAbi, parseAbiItem, parseUnits, toHex, type Address, type Hex } from 'viem';
 import { z } from 'zod';
 
 import type { ApiChainClient } from '../core/chain-client.js';
@@ -27,6 +27,14 @@ const poolAbi = parseAbi([
   'function removeLiquidityBatch(bytes32 operationId,(uint16 binId,uint256 shares,uint256 minimumOutcome,uint256 minimumCollateral)[] removals,uint256 minimumTotalOutcome,uint256 minimumTotalCollateral,address recipient,uint256 deadline) returns (uint256 totalOutcome,uint256 totalCollateral)',
   'function removeAndRedeemBatch(bytes32 operationId,(uint16 binId,uint256 shares,uint256 minimumOutcome,uint256 minimumCollateral)[] removals,uint256 minimumTotalOutcome,uint256 minimumTotalCollateral,address recipient,uint256 deadline) returns (uint256 totalOutcome,uint256 totalCollateral,uint256 redeemedCollateral)',
 ]);
+const predictionPositionManagerAbi = parseAbi([
+  'function nextPositionId() view returns (uint256)',
+  'function createPosition((address pool,(uint16 binId,uint256 outcomeAmount,uint256 collateralAmount,uint256 minimumShares)[] additions,uint16 expectedActiveBin,address recipient,address referrer,uint256 sourcePositionId,uint256 deadline) params) returns (uint256 id)',
+  'function closePosition(uint256 id,uint256 minimumOutcome,uint256 minimumCollateral,address recipient,uint256 deadline) returns (uint256 outcome,uint256 collateral)',
+  'function closeAndRedeemPosition(uint256 id,uint256 minimumOutcome,uint256 minimumCollateral,address recipient,uint256 deadline) returns (uint256 outcome,uint256 collateral,uint256 redeemed)',
+]);
+const predictionPositionCreated = parseAbiItem('event PredictionPositionCreated(uint256 indexed positionId,address indexed owner,address indexed pool,uint16 lowerBin,uint16 upperBin,address referrer,uint256 sourcePositionId)');
+const predictionPositionClosed = parseAbiItem('event PredictionPositionClosed(uint256 indexed positionId,uint256 outcomeAmount,uint256 collateralAmount)');
 const routerAbi = parseAbi([
   'function buyYes(uint256 collateralAmount,uint256 minimumYesOut,uint16 maximumBinCrossings,address recipient,uint256 deadline) returns (uint256 yesOut)',
   'function sellYes(uint256 yesAmount,uint256 minimumCollateralOut,uint16 maximumBinCrossings,address recipient,uint256 deadline) returns (uint256 collateralOut)',
@@ -92,6 +100,9 @@ const liquidityRequest = z.object({
   upperBin: z.number().int().positive().max(65_535),
   outcomeAmount: z.string().regex(/^\d+(?:\.\d+)?$/).default('0'),
   collateralAmount: z.string().regex(/^\d+(?:\.\d+)?$/).default('0'),
+  positionId: z.string().regex(/^\d+$/).optional(),
+  referrer: address.optional(),
+  sourcePositionId: z.string().regex(/^\d+$/).optional(),
 });
 const resolutionRequest = z.object({
   walletAddress: address,
@@ -231,7 +242,8 @@ export async function registerPredictionMarketRoutes(
   chainId: number,
   client: ApiChainClient,
   factory: Address | undefined,
-  deploymentBlock = 0
+  deploymentBlock = 0,
+  positionManager?: Address
 ) {
   app.get('/v1/markets', async (_request, reply) => {
     if (!factory) return reply.status(503).send({ error: 'PREDICTION_MARKETS_NOT_DEPLOYED' });
@@ -283,6 +295,36 @@ export async function registerPredictionMarketRoutes(
       yesBalanceRaw: yesBalance.toString(),
       noBalanceRaw: noBalance.toString(),
     };
+  });
+
+  app.get('/v1/markets/:id/positions/:wallet', async (request, reply) => {
+    if (!factory || !positionManager) return reply.status(503).send({ error: 'PREDICTION_POSITIONS_NOT_DEPLOYED' });
+    const params = z.object({ id: z.coerce.bigint().positive(), wallet: address }).safeParse(request.params);
+    if (!params.success) return reply.status(400).send({ error: 'INVALID_PREDICTION_POSITION_QUERY' });
+    const market = await client.readContract({ address: factory, abi: factoryAbi, functionName: 'market', args: [params.data.id] });
+    const [created, closed] = await Promise.all([
+      client.getLogs({ address: positionManager, event: predictionPositionCreated, args: { owner: params.data.wallet, pool: market.pool }, fromBlock: BigInt(deploymentBlock), toBlock: 'latest' }),
+      client.getLogs({ address: positionManager, event: predictionPositionClosed, fromBlock: BigInt(deploymentBlock), toBlock: 'latest' }),
+    ]);
+    const closedIds = new Set(closed.map(log => log.args.positionId?.toString()));
+    const blockIds = [...new Set(created.map(log => log.blockNumber?.toString()).filter((value): value is string => Boolean(value)))];
+    const blocks = new Map(await Promise.all(blockIds.map(async value => {
+      const block = await client.getBlock({ blockNumber: BigInt(value) });
+      return [value, Number(block.timestamp)] as const;
+    })));
+    return { data: created.map(log => ({
+      id: log.args.positionId!.toString(),
+      marketId: params.data.id.toString(),
+      owner: params.data.wallet,
+      pool: market.pool,
+      lowerBin: Number(log.args.lowerBin),
+      upperBin: Number(log.args.upperBin),
+      referrer: log.args.referrer === ZERO_ADDRESS ? null : log.args.referrer,
+      sourcePositionId: log.args.sourcePositionId === 0n ? null : log.args.sourcePositionId?.toString(),
+      open: !closedIds.has(log.args.positionId?.toString()),
+      createdAt: new Date((blocks.get(log.blockNumber!.toString()) ?? 0) * 1_000).toISOString(),
+      transactionHash: log.transactionHash,
+    })) };
   });
 
   app.get('/v1/markets/:id/candles', async (request, reply) => {
@@ -476,6 +518,7 @@ export async function registerPredictionMarketRoutes(
 
   app.post('/v1/markets/:id/liquidity/prepare', async (request, reply) => {
     if (!factory) return reply.status(503).send({ error: 'PREDICTION_MARKETS_NOT_DEPLOYED' });
+    if (!positionManager) return reply.status(503).send({ error: 'PREDICTION_POSITION_MANAGER_NOT_DEPLOYED' });
     const params = z.object({ id: z.coerce.bigint().positive() }).safeParse(request.params);
     const body = liquidityRequest.safeParse(request.body);
     if (!params.success || !body.success || body.data.lowerBin > body.data.upperBin || body.data.upperBin - body.data.lowerBin + 1 > 199) {
@@ -488,7 +531,6 @@ export async function registerPredictionMarketRoutes(
       client.readContract({ address: factory, abi: factoryAbi, functionName: 'collateralDecimals' }),
     ]);
     const deadline = BigInt(Math.floor(Date.now() / 1_000) + 5 * 60);
-    const operationId = keccak256(stringToHex(`${body.data.walletAddress}:${market.id}:${Date.now()}`));
     const approvals: Array<{ chainId: number; to: Address; data: Hex; value: '0x0' }> = [];
     let data: Hex;
     if (body.data.action === 'add') {
@@ -514,21 +556,18 @@ export async function registerPredictionMarketRoutes(
       }).filter(item => item.outcomeAmount !== 0n || item.collateralAmount !== 0n);
       const approve = async (token: Address, needed: bigint) => {
         if (needed === 0n) return;
-        const allowance = await client.readContract({ address: token, abi: erc20Abi, functionName: 'allowance', args: [body.data.walletAddress, market.pool] });
-        if (allowance < needed) approvals.push({ chainId, to: token, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [market.pool, needed] }), value: '0x0' });
+        const allowance = await client.readContract({ address: token, abi: erc20Abi, functionName: 'allowance', args: [body.data.walletAddress, positionManager] });
+        if (allowance < needed) approvals.push({ chainId, to: token, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [positionManager, needed] }), value: '0x0' });
       };
       await approve(market.yesToken, totalOutcome);
       await approve(collateral, totalCollateral);
-      data = encodeFunctionData({ abi: poolAbi, functionName: 'addLiquidityBatch', args: [operationId, additions, market.activeBin, body.data.walletAddress, deadline] });
+      data = encodeFunctionData({ abi: predictionPositionManagerAbi, functionName: 'createPosition', args: [{ pool: market.pool, additions, expectedActiveBin: market.activeBin, recipient: body.data.walletAddress, referrer: body.data.referrer ?? ZERO_ADDRESS, sourcePositionId: BigInt(body.data.sourcePositionId ?? '0'), deadline }] });
     } else {
-      const bins = Array.from({ length: body.data.upperBin - body.data.lowerBin + 1 }, (_, offset) => body.data.lowerBin + offset);
-      const balances = await Promise.all(bins.map(binId => client.readContract({ address: market.pool, abi: poolAbi, functionName: 'sharesOf', args: [binId, body.data.walletAddress] })));
-      const removals = bins.map((binId, index) => ({ binId, shares: balances[index] ?? 0n, minimumOutcome: 0n, minimumCollateral: 0n })).filter(item => item.shares !== 0n);
-      if (!removals.length) return reply.status(409).send({ error: 'NO_LIQUIDITY_IN_RANGE' });
+      if (!body.data.positionId) return reply.status(400).send({ error: 'PREDICTION_POSITION_ID_REQUIRED' });
       data = encodeFunctionData({
-        abi: poolAbi,
-        functionName: market.state === 'resolved' ? 'removeAndRedeemBatch' : 'removeLiquidityBatch',
-        args: [operationId, removals, 0n, 0n, body.data.walletAddress, deadline],
+        abi: predictionPositionManagerAbi,
+        functionName: market.state === 'resolved' ? 'closeAndRedeemPosition' : 'closePosition',
+        args: [BigInt(body.data.positionId), 0n, 0n, body.data.walletAddress, deadline],
       });
     }
     return {
@@ -538,7 +577,7 @@ export async function registerPredictionMarketRoutes(
           ? 'removeAndRedeem'
           : 'removeLiquidity',
       approvals,
-      transaction: { chainId, to: market.pool, data, value: '0x0' },
+      transaction: { chainId, to: positionManager, data, value: '0x0' },
       expiresAt: new Date(Number(deadline) * 1_000).toISOString(),
     };
   });

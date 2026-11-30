@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { OutcomeVaultPanel } from '@/features/prediction/OutcomeVaultPanel';
 import { PredictionLiquidityPanel } from '@/features/prediction/PredictionLiquidityPanel';
 import { PredictionMarketDataPanel } from '@/features/prediction/PredictionMarketDataPanel';
+import { PredictionPositions } from '@/features/prediction/PredictionPositions';
 import { PredictionResolutionPanel } from '@/features/prediction/PredictionResolutionPanel';
 import { PredictionTradePanel } from '@/features/prediction/PredictionTradePanel';
 import { getPredictionMarket } from '@/lib/api/server';
@@ -43,6 +44,7 @@ export default async function PredictionMarketPage({ params }: { params: { id: s
           <PredictionResolutionPanel market={market} />
           <OutcomeVaultPanel market={market} />
           <PredictionLiquidityPanel market={market} />
+          <PredictionPositions market={market} />
           <PredictionMarketDataPanel market={market} />
           <div className="glass p-5">
             <h2 className="font-medium">Resolution</h2>

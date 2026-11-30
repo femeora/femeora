@@ -205,7 +205,8 @@ export async function createServer(environment = loadApiEnvironment()) {
     environment.CHAIN_ID,
     chainClient,
     environment.PREDICTION_MARKET_FACTORY_ADDRESS as Address | undefined,
-    environment.PREDICTION_MARKET_FACTORY_DEPLOYMENT_BLOCK
+    environment.PREDICTION_MARKET_FACTORY_DEPLOYMENT_BLOCK,
+    environment.PREDICTION_POSITION_MANAGER_ADDRESS as Address | undefined
   );
   await registerPoolCreationRoutes(app, environment.CHAIN_ID, chainClient);
   await registerPositionRoutes(app, environment.CHAIN_ID);

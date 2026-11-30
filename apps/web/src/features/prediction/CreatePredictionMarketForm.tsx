@@ -89,9 +89,6 @@ export function CreatePredictionMarketForm() {
         <label><span className="t-label text-muted">Maximum time fee · %</span><input className={input} inputMode="decimal" value={form.maxTimeFee} onChange={e => set('maxTimeFee', e.target.value)} /></label>
         <label><span className="t-label text-muted">Time-fee window · hours</span><input className={input} inputMode="numeric" value={form.feeWindowHours} onChange={e => set('feeWindowHours', e.target.value)} /></label>
       </div>
-      <div className="mt-6 border border-down/40 bg-down/5 p-4 text-sm leading-relaxed text-muted">
-        Market creation is permissionless. The question, source, close time and edge cases must be unambiguous. Creation cannot be edited after confirmation.
-      </div>
       {reviewing ? <div className="mt-5 border border-line bg-panel-2/50 p-4">
         <div className="flex items-center justify-between gap-4"><p className="t-label text-signal">Mainnet review</p><button type="button" className="text-xs text-muted underline" onClick={() => setReviewing(false)}>Edit</button></div>
         <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
