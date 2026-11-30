@@ -468,6 +468,10 @@ export async function registerPredictionMarketRoutes(
     if (!body.success) return reply.status(400).send({ error: 'INVALID_MARKET_CONFIGURATION' });
     const tradingCloseTime = BigInt(Math.floor(new Date(body.data.tradingCloseTime).getTime() / 1_000));
     const resolutionDeadline = BigInt(Math.floor(new Date(body.data.resolutionDeadline).getTime() / 1_000));
+    const now = BigInt(Math.floor(Date.now() / 1_000));
+    if (tradingCloseTime <= now || resolutionDeadline <= tradingCloseTime) {
+      return reply.status(400).send({ error: 'INVALID_MARKET_TIMING' });
+    }
     const data = encodeFunctionData({
       abi: factoryAbi,
       functionName: 'createMarket',
