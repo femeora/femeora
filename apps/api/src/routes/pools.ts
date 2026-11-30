@@ -181,6 +181,72 @@ export function baseRawToQuoteRaw(
     / ((10n ** BigInt(baseDecimals)) * PRICE_SCALE);
 }
 
+interface ValuationPool {
+  reserveX: { toString(): string } | null;
+  reserveY: { toString(): string } | null;
+  tokenX: string;
+  tokenY: string;
+  tokenXDecimals: number | null;
+  tokenYDecimals: number | null;
+  quoteToken: string | null;
+}
+
+export function valuePool24h(
+  pool: ValuationPool,
+  swaps24h: readonly { timestamp: Date; tokenIn: string; amountIn: { toString(): string }; totalFee: { toString(): string } | null }[],
+  referenceHistory: readonly { bucketStart: Date; close: { toString(): string } }[],
+  latestReference: { close: { toString(): string } } | null,
+) {
+  const quote = pool.quoteToken?.toLowerCase();
+  const quoteIsY = quote === pool.tokenY.toLowerCase();
+  const quoteIsX = quote === pool.tokenX.toLowerCase();
+  const decimalsAvailable = pool.tokenXDecimals !== null && pool.tokenYDecimals !== null;
+  const baseDecimals = quoteIsY ? pool.tokenXDecimals : pool.tokenYDecimals;
+  const quoteDecimals = quoteIsY ? pool.tokenYDecimals : pool.tokenXDecimals;
+  const latestPriceX18 = latestReference ? parseUnits(latestReference.close.toString(), 18) : null;
+  const canValue = (quoteIsX || quoteIsY) && decimalsAvailable
+    && baseDecimals !== null && quoteDecimals !== null && latestPriceX18 !== null;
+  const reserveBase = quoteIsY ? pool.reserveX : pool.reserveY;
+  const reserveQuote = quoteIsY ? pool.reserveY : pool.reserveX;
+  const tvlRaw = canValue && reserveBase && reserveQuote
+    ? BigInt(reserveQuote.toString()) + baseRawToQuoteRaw(
+        BigInt(reserveBase.toString()), baseDecimals, quoteDecimals, latestPriceX18,
+      )
+    : null;
+  let volume24hRaw = 0n;
+  let fee24hRaw = 0n;
+  let feeAvailable = canValue;
+  if (canValue) {
+    let referenceIndex = 0;
+    for (const swap of swaps24h) {
+      while (
+        referenceIndex + 1 < referenceHistory.length
+        && referenceHistory[referenceIndex + 1]!.bucketStart <= swap.timestamp
+      ) referenceIndex += 1;
+      const referenceAtSwap = referenceHistory[referenceIndex];
+      const priceX18 = referenceAtSwap && referenceAtSwap.bucketStart <= swap.timestamp
+        ? parseUnits(referenceAtSwap.close.toString(), 18)
+        : latestPriceX18;
+      const tokenInIsQuote = swap.tokenIn.toLowerCase() === quote;
+      const tokenInIsBase = swap.tokenIn.toLowerCase() === (quoteIsY ? pool.tokenX : pool.tokenY).toLowerCase();
+      if (!tokenInIsQuote && !tokenInIsBase) continue;
+      const amountIn = BigInt(swap.amountIn.toString());
+      volume24hRaw += tokenInIsQuote
+        ? amountIn
+        : baseRawToQuoteRaw(amountIn, baseDecimals, quoteDecimals, priceX18);
+      if (swap.totalFee === null) {
+        feeAvailable = false;
+        continue;
+      }
+      const fee = BigInt(swap.totalFee.toString());
+      fee24hRaw += tokenInIsQuote
+        ? fee
+        : baseRawToQuoteRaw(fee, baseDecimals, quoteDecimals, priceX18);
+    }
+  }
+  return { canValue, quoteDecimals, tvlRaw, volume24hRaw, fee24hRaw, feeAvailable };
+}
+
 function percentageChange(first: string, last: string): string | null {
   const from = Number(first);
   const to = Number(last);
@@ -294,53 +360,8 @@ export async function registerPoolRoutes(app: FastifyInstance, chainId: number) 
         select: { timestamp: true },
       }),
     ]);
-    const quote = pool.quoteToken?.toLowerCase();
-    const quoteIsY = quote === pool.tokenY.toLowerCase();
-    const quoteIsX = quote === pool.tokenX.toLowerCase();
-    const decimalsAvailable = pool.tokenXDecimals !== null && pool.tokenYDecimals !== null;
-    const baseDecimals = quoteIsY ? pool.tokenXDecimals : pool.tokenYDecimals;
-    const quoteDecimals = quoteIsY ? pool.tokenYDecimals : pool.tokenXDecimals;
-    const latestPriceX18 = latestReference ? parseUnits(latestReference.close.toString(), 18) : null;
-    const canValue = (quoteIsX || quoteIsY) && decimalsAvailable
-      && baseDecimals !== null && quoteDecimals !== null && latestPriceX18 !== null;
-    const reserveBase = quoteIsY ? pool.reserveX : pool.reserveY;
-    const reserveQuote = quoteIsY ? pool.reserveY : pool.reserveX;
-    const tvlRaw = canValue && reserveBase && reserveQuote
-      ? BigInt(reserveQuote.toString()) + baseRawToQuoteRaw(
-          BigInt(reserveBase.toString()), baseDecimals, quoteDecimals, latestPriceX18,
-        )
-      : null;
-    let volume24hRaw = 0n;
-    let fee24hRaw = 0n;
-    let feeAvailable = canValue;
-    if (canValue) {
-      let referenceIndex = 0;
-      for (const swap of swaps24h) {
-        while (
-          referenceIndex + 1 < referenceHistory.length
-          && referenceHistory[referenceIndex + 1]!.bucketStart <= swap.timestamp
-        ) referenceIndex += 1;
-        const referenceAtSwap = referenceHistory[referenceIndex];
-        const priceX18 = referenceAtSwap && referenceAtSwap.bucketStart <= swap.timestamp
-          ? parseUnits(referenceAtSwap.close.toString(), 18)
-          : latestPriceX18;
-        const tokenInIsQuote = swap.tokenIn.toLowerCase() === quote;
-        const tokenInIsBase = swap.tokenIn.toLowerCase() === (quoteIsY ? pool.tokenX : pool.tokenY).toLowerCase();
-        if (!tokenInIsQuote && !tokenInIsBase) continue;
-        const amountIn = BigInt(swap.amountIn.toString());
-        volume24hRaw += tokenInIsQuote
-          ? amountIn
-          : baseRawToQuoteRaw(amountIn, baseDecimals, quoteDecimals, priceX18);
-        if (swap.totalFee === null) {
-          feeAvailable = false;
-          continue;
-        }
-        const fee = BigInt(swap.totalFee.toString());
-        fee24hRaw += tokenInIsQuote
-          ? fee
-          : baseRawToQuoteRaw(fee, baseDecimals, quoteDecimals, priceX18);
-      }
-    }
+    const valuation = valuePool24h(pool, swaps24h, referenceHistory, latestReference);
+    const { canValue, quoteDecimals, tvlRaw, volume24hRaw, fee24hRaw, feeAvailable } = valuation;
     return {
       swapCount: swaps._count,
       openPositions,

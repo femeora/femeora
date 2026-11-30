@@ -1,0 +1,29 @@
+{
+  "name": "@fomeora/telegram-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "rm -rf dist *.tsbuildinfo",
+    "dev": "tsx watch src/index.ts",
+    "lint": "eslint src --ext .ts",
+    "start": "node dist/index.js",
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@fomeora/config-typescript": "workspace:*",
+    "@fomeora/eslint-config": "workspace:*",
+    "@types/node": "^20.14.10",
+    "eslint": "^8.57.0",
+    "tsx": "^4.16.2",
+    "typescript": "^5.5.4"
+  },
+  "dependencies": {
+    "@fomeora/database": "workspace:*",
+    "@fomeora/env": "workspace:^",
+    "@fomeora/types": "workspace:*",
+    "grammy": "^1.48.0"
+  }
+}

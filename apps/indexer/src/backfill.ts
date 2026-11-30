@@ -930,6 +930,8 @@ export async function backfillPoolRegistry(
                     poolId,
                     caption: intent.caption,
                     showSize: intent.showSize,
+                    source: intent.source,
+                    tgChatId: intent.tgChatId,
                     side:
                       event.state.activeBin === null
                         ? null
@@ -949,6 +951,8 @@ export async function backfillPoolRegistry(
                     poolId,
                     caption: intent.caption,
                     showSize: intent.showSize,
+                    source: intent.source,
+                    tgChatId: intent.tgChatId,
                     side:
                       event.state.activeBin === null
                         ? null
@@ -1108,6 +1112,8 @@ export async function backfillPoolRegistry(
                     mode: tailLink.intent.mode ?? 'same_range',
                     selfTail: sameIdentity,
                     selfTailReason: sameIdentity ? 'same_x_identity' : null,
+                    source: tailLink.intent.source,
+                    tgChatId: tailLink.intent.tgChatId,
                     createdAt: event.timestamp,
                   },
                   update: {
@@ -1117,6 +1123,8 @@ export async function backfillPoolRegistry(
                     mode: tailLink.intent.mode ?? 'same_range',
                     selfTail: sameIdentity,
                     selfTailReason: sameIdentity ? 'same_x_identity' : null,
+                    source: tailLink.intent.source,
+                    tgChatId: tailLink.intent.tgChatId,
                     createdAt: event.timestamp,
                   },
                 });

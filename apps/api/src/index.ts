@@ -20,6 +20,7 @@ import { registerFemBurnRoutes } from './routes/fem-burn.js';
 import { registerLaunchRoutes } from './routes/launches.js';
 import { registerLaunchpadShareRoutes } from './routes/launchpad-shares.js';
 import { registerPoolCreationRoutes } from './routes/pool-creation.js';
+import { registerPoolScreenerRoutes } from './routes/pool-screener.js';
 import { registerPoolRoutes } from './routes/pools.js';
 import { registerPredictionMarketRoutes } from './routes/prediction-markets.js';
 import { registerPositionActionRoutes } from './routes/position-actions.js';
@@ -31,6 +32,7 @@ import { registerSwapRoutes } from './routes/swaps.js';
 import { registerSystemRoutes } from './routes/system.js';
 import { registerTailPrepareRoutes } from './routes/tail-prepare.js';
 import { registerTailRoutes } from './routes/tail.js';
+import { registerTelegramRoutes } from './routes/telegram.js';
 
 export async function createServer(environment = loadApiEnvironment()) {
   const app = Fastify({
@@ -127,7 +129,7 @@ export async function createServer(environment = loadApiEnvironment()) {
   });
 
   app.addHook('onSend', async (request, reply, payload) => {
-    if (request.url === '/v1/me' || request.url.startsWith('/v1/auth/')) {
+    if (request.url === '/v1/me' || request.url.startsWith('/v1/auth/') || request.url.startsWith('/v1/telegram/auth')) {
       reply.header('cache-control', 'no-store, max-age=0');
       reply.header('pragma', 'no-cache');
     }
@@ -168,6 +170,9 @@ export async function createServer(environment = loadApiEnvironment()) {
     ...(environment.X_CLIENT_ID ? { xClientId: environment.X_CLIENT_ID } : {}),
     ...(environment.X_CLIENT_SECRET ? { xClientSecret: environment.X_CLIENT_SECRET } : {}),
   });
+  await registerTelegramRoutes(app, {
+    ...(environment.TELEGRAM_BOT_TOKEN ? { botToken: environment.TELEGRAM_BOT_TOKEN } : {}),
+  });
   await registerCalloutRoutes(app, environment.CHAIN_ID);
   await registerFeedRoutes(app, environment.CHAIN_ID);
   await registerFemBurnRoutes(
@@ -199,6 +204,7 @@ export async function createServer(environment = loadApiEnvironment()) {
     chainClient,
     environment.LAUNCHPAD_REVENUE_VAULT_FACTORY_ADDRESS as Address | undefined
   );
+  await registerPoolScreenerRoutes(app, environment.CHAIN_ID);
   await registerPoolRoutes(app, environment.CHAIN_ID);
   await registerPredictionMarketRoutes(
     app,

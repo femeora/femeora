@@ -40,6 +40,7 @@ export async function refreshXProfiles(options: {
   while (result.requests < maxRequests) {
     const users = await options.prisma.user.findMany({
       where: {
+        xId: { not: null },
         OR: [{ xProfileRefreshedAt: null }, { xProfileRefreshedAt: { lt: staleBefore } }],
       },
       orderBy: [{ xProfileRefreshedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
@@ -51,7 +52,7 @@ export async function refreshXProfiles(options: {
     result.selected += users.length;
 
     const endpoint = new URL('https://api.x.com/2/users');
-    endpoint.searchParams.set('ids', users.map(user => user.xId).join(','));
+    endpoint.searchParams.set('ids', users.map(user => user.xId!).join(','));
     endpoint.searchParams.set('user.fields', 'profile_image_url,public_metrics,verified');
     const response = await fetcher(endpoint, {
       headers: { authorization: `Bearer ${options.bearerToken}` },
@@ -63,7 +64,7 @@ export async function refreshXProfiles(options: {
 
     const profiles = new Map(parsed.data.data.map(profile => [profile.id, profile]));
     for (const user of users) {
-      const profile = profiles.get(user.xId);
+      const profile = profiles.get(user.xId!);
       if (!profile) {
         await options.prisma.user.update({
           where: { id: user.id },

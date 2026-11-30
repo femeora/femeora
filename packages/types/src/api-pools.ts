@@ -151,6 +151,29 @@ export const ApiPoolStatsSchema = z.object({
 });
 export type ApiPoolStats = z.infer<typeof ApiPoolStatsSchema>;
 
+export const ApiPoolScreenerRowSchema = z.object({
+  address: AddressSchema,
+  type: z.enum(['DLMM', 'DAMM']),
+  pair: z.string().min(3),
+  tokenX: z.object({ symbol: z.string().min(1), logoUrl: z.string().url().nullable() }),
+  tokenY: z.object({ symbol: z.string().min(1), logoUrl: z.string().url().nullable() }),
+  tvlQuote: DecimalStringSchema.nullable(),
+  fee24hQuote: DecimalStringSchema.nullable(),
+  feeTvl24h: DecimalStringSchema.nullable(),
+  volume24hQuote: DecimalStringSchema.nullable(),
+  callouts24h: z.number().int().nonnegative(),
+  volatilityBins24h: z.number().int().nonnegative(),
+  binStep: z.number().int().nonnegative(),
+  ageHours: z.number().finite().nonnegative().nullable(),
+  crowding: z.enum(['low', 'medium', 'high', 'unavailable']),
+});
+export const ApiPoolScreenerSchema = z.object({
+  data: z.array(ApiPoolScreenerRowSchema),
+  nextCursor: z.string().nullable(),
+  generatedAt: z.string().datetime(),
+});
+export type ApiPoolScreener = z.infer<typeof ApiPoolScreenerSchema>;
+
 export const ApiCandleSchema = z.object({
   timestamp: z.string().datetime(),
   open: DecimalStringSchema,

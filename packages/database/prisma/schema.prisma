@@ -679,7 +679,7 @@ model PositionEvent {
 
 model User {
   id                  String    @id @default(uuid()) @db.Uuid
-  xId                 String    @unique @map("x_id")
+  xId                 String?   @unique @map("x_id")
   handle              String    @unique
   name                String?
   avatarUrl           String?   @map("avatar_url")
@@ -709,6 +709,8 @@ model User {
   launchpadReplies   LaunchpadReply[]
   predictionCallouts PredictionCallout[]
   predictionTails    PredictionTail[]
+  telegramAccount    TelegramAccount?
+  alertPreferences   AlertPreference[]
 
   @@index([xProfileRefreshedAt])
   @@map("users")
@@ -724,6 +726,69 @@ model Wallet {
 
   @@index([userId])
   @@map("wallets")
+}
+
+model TelegramAccount {
+  tgUserId      BigInt   @id @map("tg_user_id")
+  userId        String   @unique @map("user_id") @db.Uuid
+  username      String?  @db.VarChar(64)
+  firstName     String   @map("first_name") @db.VarChar(128)
+  lastName      String?  @map("last_name") @db.VarChar(128)
+  language      String?  @db.VarChar(16)
+  defaultWallet String?  @map("default_wallet") @db.VarChar(42)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([defaultWallet])
+  @@map("telegram_accounts")
+}
+
+model AlertPreference {
+  userId    String   @map("user_id") @db.Uuid
+  kind      String   @db.VarChar(40)
+  enabled   Boolean
+  threshold Decimal? @db.Decimal(36, 18)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, kind])
+  @@map("alert_preferences")
+}
+
+/// One row per Telegram message the notifier sent. dedupKey makes delivery idempotent per (chat, event).
+model TelegramMessage {
+  id        BigInt   @id @default(autoincrement())
+  chatId    BigInt   @map("chat_id")
+  messageId Int?     @map("message_id")
+  kind      String   @db.VarChar(40)
+  dedupKey  String   @unique @map("dedup_key") @db.VarChar(160)
+  calloutId String?  @map("callout_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([chatId, createdAt])
+  @@index([calloutId])
+  @@map("telegram_messages")
+}
+
+model TelegramRangeState {
+  chainId    Int
+  positionId BigInt   @map("position_id")
+  inRange    Boolean  @map("in_range")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@id([chainId, positionId])
+  @@map("telegram_range_states")
+}
+
+model TelegramNotifierCursor {
+  name      String   @id @db.VarChar(40)
+  lastId    BigInt   @map("last_id")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("telegram_notifier_cursors")
 }
 
 model Callout {
@@ -753,6 +818,8 @@ model Callout {
   hasOppositeSide  Boolean?  @map("has_opposite_side")
   isFreshWallet    Boolean?  @map("is_fresh_wallet")
   isDevOrTopHolder Boolean?  @map("is_dev_or_top_holder")
+  source           String    @default("web") @db.VarChar(20)
+  tgChatId         BigInt?   @map("tg_chat_id")
 
   user        User            @relation(fields: [userId], references: [id])
   pool        Pool            @relation(fields: [poolId], references: [id])
@@ -766,6 +833,7 @@ model Callout {
   tailIntents CalloutIntent[] @relation("TailIntentSource")
 
   @@unique([chainId, positionId])
+  @@index([source])
   @@index([userId])
   @@index([poolId])
   @@index([chainId, launchId])
@@ -891,6 +959,8 @@ model CalloutIntent {
   mode            String?   @db.VarChar(30)
   referrer        String?   @db.VarChar(42)
   sourceCalloutId String?   @map("source_callout_id") @db.Uuid
+  source          String    @default("web") @db.VarChar(20)
+  tgChatId        BigInt?   @map("tg_chat_id")
   createdAt       DateTime  @default(now()) @map("created_at")
   expiresAt       DateTime  @map("expires_at")
   consumedAt      DateTime? @map("consumed_at")
@@ -1007,12 +1077,15 @@ model Tail {
   mode           String   @db.VarChar(30)
   selfTail       Boolean  @default(false) @map("self_tail")
   selfTailReason String?  @map("self_tail_reason") @db.VarChar(40)
+  source         String   @default("web") @db.VarChar(20)
+  tgChatId       BigInt?  @map("tg_chat_id")
   createdAt      DateTime @default(now()) @map("created_at")
 
   callout Callout @relation(fields: [calloutId], references: [id], onDelete: Cascade)
 
   @@id([chainId, positionId])
   @@index([calloutId])
+  @@index([source, tgChatId])
   @@map("tails")
 }
 

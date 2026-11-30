@@ -1,7 +1,7 @@
 'use client';
 
 import { ApiCreatedCalloutSchema, CalloutCaptionSchema, type ApiIndexedPosition } from '@fomeora/types';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { friendlyErrorMessage } from '@/components/feedback/friendlyError';
 import { useToast } from '@/components/feedback/toast';
@@ -21,10 +21,12 @@ interface PostPositionCalloutButtonProps {
   position: ApiIndexedPosition;
   onPosted: () => Promise<unknown>;
   className?: string;
+  /** Opens the composer once as soon as the viewer is signed in (used by deep links). */
+  autoOpen?: boolean;
 }
 
 /** User-authored callout composer for an already indexed position. */
-export function PostPositionCalloutButton({ position, onPosted, className }: PostPositionCalloutButtonProps) {
+export function PostPositionCalloutButton({ position, onPosted, className, autoOpen = false }: PostPositionCalloutButtonProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const captionId = useId();
@@ -35,6 +37,13 @@ export function PostPositionCalloutButton({ position, onPosted, className }: Pos
   const [showSize, setShowSize] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const autoOpened = useRef(false);
+
+  useEffect(() => {
+    if (!autoOpen || autoOpened.current || !user || !position.poolCanonical) return;
+    autoOpened.current = true;
+    dialogRef.current?.showModal();
+  }, [autoOpen, user, position.poolCanonical]);
 
   if (!position.poolCanonical) {
     return (

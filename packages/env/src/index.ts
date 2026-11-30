@@ -84,6 +84,7 @@ const apiSchema = commonSchema
     X_CLIENT_ID: z.preprocess(emptyToUndefined, configuredString.optional()),
     X_CLIENT_SECRET: z.preprocess(emptyToUndefined, configuredString.optional()),
     X_APP_BEARER_TOKEN: z.preprocess(emptyToUndefined, configuredString.optional()),
+    TELEGRAM_BOT_TOKEN: z.preprocess(emptyToUndefined, configuredString.optional()),
     LAUNCHPAD_FACTORY_ADDRESS: optionalAddress,
     LAUNCH_FACTORY_ADDRESS: optionalAddress,
     LAUNCH_IDENTITY_VERIFIER_ADDRESS: optionalAddress,
@@ -201,6 +202,18 @@ const indexerSchema = commonSchema
     }
   });
 
+const telegramBotSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('production'),
+  PORT: z.coerce.number().int().min(1).max(65_535).default(4_010),
+  WEB_BASE_URL: publicOrigin,
+  API_BASE_URL: configuredUrl,
+  CHAIN_ID: z.coerce.number().int().positive(),
+  DATABASE_URL: databaseUrl,
+  EXPLORER_URL: z.preprocess(emptyToUndefined, configuredUrl.optional()),
+  TELEGRAM_BOT_TOKEN: configuredString,
+  TELEGRAM_WEBHOOK_SECRET: configuredString,
+});
+
 function findWorkspaceRoot(start: string): string {
   let current = resolve(start);
   for (;;) {
@@ -241,6 +254,12 @@ export function loadWebEnvironment() {
   return webSchema.parse({ ...process.env, APP_NETWORK: network });
 }
 
+export function loadTelegramBotEnvironment() {
+  loadNetworkFile();
+  return telegramBotSchema.parse(process.env);
+}
+
 export type ApiEnvironment = ReturnType<typeof loadApiEnvironment>;
 export type IndexerEnvironment = ReturnType<typeof loadIndexerEnvironment>;
 export type WebEnvironment = ReturnType<typeof loadWebEnvironment>;
+export type TelegramBotEnvironment = ReturnType<typeof loadTelegramBotEnvironment>;

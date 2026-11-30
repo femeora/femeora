@@ -1177,7 +1177,7 @@ export async function registerLaunchRoutes(
               item.symbol.toLowerCase() === normalizedSymbol
           );
           if (conflictingCatalog.length > 0 || conflictingLaunches.length > 0) {
-            const [officialCatalogIdentity, previousCreator] = session
+            const [officialCatalogIdentity, previousCreator] = session?.user.xId
               ? await Promise.all([
                   prisma.protectedTokenIdentity.findFirst({
                     where: {

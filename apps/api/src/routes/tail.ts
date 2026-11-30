@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { resolveSession, SESSION_COOKIE_NAME } from '../core/auth/session.js';
 import { visibleCalloutWhere } from '../core/callouts/view.js';
 import { createBytes32Tag } from '../core/security/tokens.js';
+import { resolveClientSource } from '../core/telegram/client-source.js';
 
 const TAIL_INTENT_TTL_SECONDS = 10 * 60;
 const TAILS_PER_HOUR = 20;
@@ -167,9 +168,11 @@ export async function registerTailRoutes(app: FastifyInstance, chainId: number) 
       }
       const tag = createBytes32Tag();
       const expiresAt = new Date(Date.now() + TAIL_INTENT_TTL_SECONDS * 1_000);
+      const clientSource = await resolveClientSource(request, session.userId);
       const intent = await prisma.calloutIntent.create({
         data: {
           userId: session.userId,
+          ...clientSource,
           chainId,
           poolId: source.poolId,
           sourceCalloutId: source.id,

@@ -17,7 +17,7 @@ const ERRORS: Record<string, string> = {
   WALLET_REQUEST_TIMEOUT: 'The wallet did not respond. Unlock the extension and try again.',
   WALLET_CONNECTION_FAILED:
     'The wallet extension could not open the request. Unlock or restart it, then try again.',
-  AUTHENTICATION_REQUIRED: 'Your session expired. Sign in with X again.',
+  AUTHENTICATION_REQUIRED: 'Your session expired. Sign in again.',
   WALLET_ALREADY_LINKED: 'That wallet is already linked to another Femeora account.',
   WALLET_LIMIT_REACHED: 'This account already has the maximum of three linked wallets.',
   X_AUTH_INVALID: 'The X sign-in response was incomplete. Please start again.',
@@ -88,7 +88,7 @@ export function SignInSheet() {
             <ol className="t-label flex flex-col gap-1 text-muted">
               <li>01 · Connect an injected wallet</li>
               <li>02 · Sign the one-time EIP-191 message</li>
-              <li>03 · The verified address is linked to your X identity</li>
+              <li>03 · The verified address is linked to your Femeora identity</li>
             </ol>
             <Button type="button" variant="primary" block onClick={() => void linkWallet()}>
               Connect and sign

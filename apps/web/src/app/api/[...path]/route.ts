@@ -11,7 +11,7 @@ const SEGMENT = /^[A-Za-z0-9._~-]+$/;
 // The API enforces the browser origin on every mutation. Keep the original
 // browser Origin intact so same-origin /api writes can pass that check while
 // cross-origin requests remain rejectable by the API.
-const FORWARDED_REQUEST_HEADERS = ['accept', 'content-type', 'cookie', 'last-event-id', 'origin'] as const;
+const FORWARDED_REQUEST_HEADERS = ['accept', 'content-type', 'cookie', 'last-event-id', 'origin', 'x-telegram-init-data'] as const;
 const FORWARDED_RESPONSE_HEADERS = [
   'cache-control',
   'content-type',

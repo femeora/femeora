@@ -15,6 +15,7 @@ import {
 } from '../core/callouts/view.js';
 import { validateCalloutCaption } from '../core/security/anti-phishing.js';
 import { createBytes32Tag } from '../core/security/tokens.js';
+import { resolveClientSource } from '../core/telegram/client-source.js';
 
 const INTENT_TTL_SECONDS = 10 * 60;
 const CAPTION_EDIT_SECONDS = 10 * 60;
@@ -136,6 +137,7 @@ export async function registerCalloutRoutes(app: FastifyInstance, chainId: numbe
     async (request, reply) => {
       const session = await requireSession(request, reply);
       if (!session) return;
+      if (!session.user.xId) return reply.status(403).send({ error: 'X_IDENTITY_REQUIRED' });
       const parsed = intentSchema.safeParse(request.body);
       if (!parsed.success || parsed.data.chainId !== chainId) {
         return reply.status(400).send({ error: 'INVALID_INTENT' });
@@ -157,9 +159,11 @@ export async function registerCalloutRoutes(app: FastifyInstance, chainId: numbe
 
       const tag = createBytes32Tag();
       const expiresAt = new Date(Date.now() + INTENT_TTL_SECONDS * 1_000);
+      const clientSource = await resolveClientSource(request, session.userId);
       const intent = await prisma.calloutIntent.create({
         data: {
           userId: session.userId,
+          ...clientSource,
           chainId,
           poolId: pool.id,
           caption,
@@ -180,6 +184,7 @@ export async function registerCalloutRoutes(app: FastifyInstance, chainId: numbe
     async (request, reply) => {
       const session = await requireSession(request, reply);
       if (!session) return;
+      if (!session.user.xId) return reply.status(403).send({ error: 'X_IDENTITY_REQUIRED' });
       const parsed = rebalanceIntentSchema.safeParse(request.body);
       if (!parsed.success || parsed.data.chainId !== chainId) {
         return reply.status(400).send({ error: 'INVALID_REBALANCE_INTENT' });
@@ -205,9 +210,11 @@ export async function registerCalloutRoutes(app: FastifyInstance, chainId: numbe
       }
       const tag = createBytes32Tag();
       const expiresAt = new Date(Date.now() + INTENT_TTL_SECONDS * 1_000);
+      const clientSource = await resolveClientSource(request, session.userId);
       const intent = await prisma.calloutIntent.create({
         data: {
           userId: session.userId,
+          ...clientSource,
           chainId,
           poolId: source.poolId,
           tag,
@@ -229,6 +236,7 @@ export async function registerCalloutRoutes(app: FastifyInstance, chainId: numbe
     async (request, reply) => {
       const session = await requireSession(request, reply);
       if (!session) return;
+      if (!session.user.xId) return reply.status(403).send({ error: 'X_IDENTITY_REQUIRED' });
       const parsed = migrationIntentSchema.safeParse(request.body);
       if (!parsed.success || parsed.data.chainId !== chainId) {
         return reply.status(400).send({ error: 'INVALID_MIGRATION_INTENT' });
@@ -269,9 +277,11 @@ export async function registerCalloutRoutes(app: FastifyInstance, chainId: numbe
       }
       const tag = createBytes32Tag();
       const expiresAt = new Date(Date.now() + INTENT_TTL_SECONDS * 1_000);
+      const clientSource = await resolveClientSource(request, session.userId);
       const intent = await prisma.calloutIntent.create({
         data: {
           userId: session.userId,
+          ...clientSource,
           chainId,
           poolId: target.id,
           caption: source.caption,
@@ -293,6 +303,7 @@ export async function registerCalloutRoutes(app: FastifyInstance, chainId: numbe
     async (request, reply) => {
       const session = await requireSession(request, reply);
       if (!session) return;
+      if (!session.user.xId) return reply.status(403).send({ error: 'X_IDENTITY_REQUIRED' });
       const parsed = existingPositionSchema.safeParse(request.body);
       if (!parsed.success || parsed.data.chainId !== chainId) {
         return reply.status(400).send({ error: 'INVALID_POSITION_CALLOUT' });
@@ -364,10 +375,12 @@ export async function registerCalloutRoutes(app: FastifyInstance, chainId: numbe
       if (existing)
         return reply.status(409).send({ error: 'POSITION_CALLOUT_EXISTS', id: existing.id });
 
+      const clientSource = await resolveClientSource(request, session.userId);
       const callout = await prisma.$transaction(async transaction => {
         const created = await transaction.callout.create({
           data: {
             userId: session.userId,
+            ...clientSource,
             chainId,
             positionId: position.id,
             poolId: position.poolId,

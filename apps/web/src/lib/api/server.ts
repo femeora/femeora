@@ -15,6 +15,7 @@ import {
   ApiPoolDetailSchema,
   ApiPoolAssetListSchema,
   ApiPoolSchema,
+  ApiPoolScreenerSchema,
   ApiPoolStatsSchema,
   ApiTradeSchema,
   apiListSchema,
@@ -73,6 +74,9 @@ async function request<T>(
 
 export const getPools = (limit = 50) =>
   request(`/v1/pools?limit=${limit}`, apiListSchema(ApiPoolSchema));
+
+export const getPoolScreener = (query: Record<string, string>) =>
+  request(`/v1/pools/screener?${new URLSearchParams(query).toString()}`, ApiPoolScreenerSchema);
 
 export const getPoolAssets = () => request('/v1/pool-assets', ApiPoolAssetListSchema);
 
