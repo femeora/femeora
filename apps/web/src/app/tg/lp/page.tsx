@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 
+import { apiPoolToPool } from '@/features/pool/model/live';
 import { TelegramLpPicker } from '@/features/telegram/TelegramLpPicker';
 import { TelegramLpScreen } from '@/features/telegram/TelegramLpScreen';
-import { apiPoolToPool } from '@/features/pool/model/live';
 import { FomeoraApiError, getPool, getPoolCandles, getPoolScreener, getPoolStats } from '@/lib/api/server';
 
 export const dynamic = 'force-dynamic';

@@ -7,8 +7,8 @@ import { Toaster } from '@/components/feedback/Toaster';
 import { BrandMark, Wordmark } from '@/components/ui/BrandMark';
 import { CalloutPost } from '@/features/callouts/components/CalloutPost';
 import { TailSheet } from '@/features/callouts/components/TailSheet';
-import { useCallouts } from '@/features/callouts/store';
 import type { Callout } from '@/features/callouts/model/callout';
+import { useCallouts } from '@/features/callouts/store';
 import { SignInSheet } from '@/features/session/SignInSheet';
 import { useRehydrateStores } from '@/features/session/useRehydrateStores';
 

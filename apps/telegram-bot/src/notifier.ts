@@ -88,10 +88,10 @@ function calloutClient(options: NotifierOptions) {
 }
 
 async function pollTailedCalloutUpdates(options: NotifierOptions) {
-  let cursor = await prisma.telegramNotifierCursor.findUnique({ where: { name: OUTBOX_CURSOR } });
+  const cursor = await prisma.telegramNotifierCursor.findUnique({ where: { name: OUTBOX_CURSOR } });
   if (!cursor) {
     const latest = await prisma.outboxEvent.findFirst({ orderBy: { id: 'desc' }, select: { id: true } });
-    cursor = await prisma.telegramNotifierCursor.create({ data: { name: OUTBOX_CURSOR, lastId: latest?.id ?? 0n } });
+    await prisma.telegramNotifierCursor.create({ data: { name: OUTBOX_CURSOR, lastId: latest?.id ?? 0n } });
     return; // never replay history on first start
   }
   const events = await prisma.outboxEvent.findMany({
@@ -181,7 +181,7 @@ async function pairLabel(poolAddress: string, chainId: number) {
 
 /** Sends a receipt for each newly confirmed position and, when it has no callout yet, offers to post one. */
 async function pollPositionReceipts(options: NotifierOptions) {
-  let cursor = await prisma.telegramNotifierCursor.findUnique({ where: { name: RECEIPT_CURSOR } });
+  const cursor = await prisma.telegramNotifierCursor.findUnique({ where: { name: RECEIPT_CURSOR } });
   if (!cursor) {
     const latest = await prisma.outboxEvent.findFirst({ orderBy: { id: 'desc' }, select: { id: true } });
     await prisma.telegramNotifierCursor.create({ data: { name: RECEIPT_CURSOR, lastId: latest?.id ?? 0n } });

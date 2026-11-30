@@ -3,13 +3,13 @@
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
 
-import { Toaster } from '@/components/feedback/Toaster';
 import { useToast } from '@/components/feedback/toast';
+import { Toaster } from '@/components/feedback/Toaster';
 import { BrandMark, Wordmark } from '@/components/ui/BrandMark';
 import { Button } from '@/components/ui/Button';
 import { SignInSheet } from '@/features/session/SignInSheet';
-import { useRehydrateStores } from '@/features/session/useRehydrateStores';
 import { useSession } from '@/features/session/store';
+import { useRehydrateStores } from '@/features/session/useRehydrateStores';
 import { BrowserApiError, browserApiRequest } from '@/lib/api/client';
 
 const TelegramAuthResponseSchema = z.object({
