@@ -3,10 +3,33 @@ import test from 'node:test';
 
 import {
   allocateExact,
+  fillPredictionCandleGaps,
   predictionLiquidityMintsShares,
   predictionLiquidityValue,
   prevalidatedSafeSignatures,
 } from './prediction-markets.js';
+
+test('bootstraps prediction history and carries confirmed probability with zero volume', () => {
+  const candles = fillPredictionCandleGaps([{
+    time: '2026-11-30T10:00:00.000Z',
+    open: 52,
+    high: 52,
+    low: 52,
+    close: 52,
+    volume: '0.01',
+    trades: 1,
+    synthetic: false,
+    source: 'trade',
+  }], '1h', new Date('2026-11-30T08:30:00.000Z'), 50, new Date('2026-11-30T12:15:00.000Z'));
+
+  assert.deepEqual(candles.map(candle => [candle.time, candle.close, candle.volume, candle.source]), [
+    ['2026-11-30T08:00:00.000Z', 50, '0', 'bootstrap'],
+    ['2026-11-30T09:00:00.000Z', 50, '0', 'bootstrap'],
+    ['2026-11-30T10:00:00.000Z', 52, '0.01', 'trade'],
+    ['2026-11-30T11:00:00.000Z', 52, '0', 'carry'],
+    ['2026-11-30T12:00:00.000Z', 52, '0', 'carry'],
+  ]);
+});
 
 test('builds sorted Safe prevalidated signatures', () => {
   const high = '0xff00000000000000000000000000000000000001';

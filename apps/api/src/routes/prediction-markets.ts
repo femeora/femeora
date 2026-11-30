@@ -181,6 +181,62 @@ export function predictionLiquidityMintsShares(input: {
   return beforeValue !== 0n && (depositValue * input.totalShares) / beforeValue !== 0n;
 }
 
+type PredictionCandleSource = 'bootstrap' | 'trade' | 'carry';
+
+interface PredictionCandle {
+  time: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: string;
+  trades: number;
+  synthetic: boolean;
+  source: PredictionCandleSource;
+}
+
+const PREDICTION_CANDLE_LIMITS = { '5m': 144, '15m': 96, '1h': 168, '4h': 180 } as const;
+const PREDICTION_CANDLE_SECONDS = { '5m': 300, '15m': 900, '1h': 3_600, '4h': 14_400 } as const;
+
+export function fillPredictionCandleGaps(
+  input: readonly PredictionCandle[],
+  interval: keyof typeof PREDICTION_CANDLE_SECONDS,
+  marketCreatedAt: Date,
+  initialProbability: number,
+  now = new Date(),
+): PredictionCandle[] {
+  const seconds = PREDICTION_CANDLE_SECONDS[interval];
+  const limit = PREDICTION_CANDLE_LIMITS[interval];
+  const current = Math.floor(now.getTime() / 1_000 / seconds) * seconds;
+  const created = Math.floor(marketCreatedAt.getTime() / 1_000 / seconds) * seconds;
+  const start = Math.max(created, current - (limit - 1) * seconds);
+  const byTime = new Map(input.map(candle => [Math.floor(new Date(candle.time).getTime() / 1_000), candle]));
+  let close = initialProbability;
+  let hasConfirmedTrade = false;
+  const output: PredictionCandle[] = [];
+  for (let timestamp = start; timestamp <= current; timestamp += seconds) {
+    const actual = byTime.get(timestamp);
+    if (actual) {
+      close = actual.close;
+      hasConfirmedTrade = true;
+      output.push({ ...actual, synthetic: false, source: 'trade' });
+      continue;
+    }
+    output.push({
+      time: new Date(timestamp * 1_000).toISOString(),
+      open: close,
+      high: close,
+      low: close,
+      close,
+      volume: '0',
+      trades: 0,
+      synthetic: true,
+      source: hasConfirmedTrade ? 'carry' : 'bootstrap',
+    });
+  }
+  return output;
+}
+
 async function prepareSafeResolution(
   client: ApiChainClient,
   chainId: number,
@@ -439,7 +495,10 @@ export async function registerPredictionMarketRoutes(
     const query = z.object({ interval: z.enum(['5m', '15m', '1h', '4h']).default('1h') }).safeParse(request.query);
     if (!params.success || !query.success) return reply.status(400).send({ error: 'INVALID_MARKET_CANDLES_QUERY' });
     const questions = await questionMap(client, factory, BigInt(deploymentBlock));
-    const market = await marketJson(client, chainId, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
+    const [market, marketConfig] = await Promise.all([
+      marketJson(client, chainId, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`),
+      client.readContract({ address: factory, abi: factoryAbi, functionName: 'market', args: [params.data.id] }),
+    ]);
     const logs = await client.getLogs({ address: market.pool, event: predictionSwap, fromBlock: BigInt(deploymentBlock), toBlock: 'latest' });
     const blockNumbers = [...new Set(logs.map(log => log.blockNumber?.toString()).filter((value): value is string => Boolean(value)))];
     const blocks = await Promise.all(blockNumbers.map(async value => {
@@ -447,7 +506,7 @@ export async function registerPredictionMarketRoutes(
       return [value, Number(block.timestamp)] as const;
     }));
     const timestamps = new Map(blocks);
-    const seconds = query.data.interval === '5m' ? 300 : query.data.interval === '15m' ? 900 : query.data.interval === '1h' ? 3_600 : 14_400;
+    const seconds = PREDICTION_CANDLE_SECONDS[query.data.interval];
     const buckets = new Map<number, { open: number; high: number; low: number; close: number; volume: bigint; trades: number }>();
     for (const log of logs) {
       const timestamp = log.blockNumber === null ? undefined : timestamps.get(log.blockNumber.toString());
@@ -470,7 +529,7 @@ export async function registerPredictionMarketRoutes(
       }
     }
     const decimals = await client.readContract({ address: factory, abi: factoryAbi, functionName: 'collateralDecimals' });
-    return { data: [...buckets.entries()].sort(([a], [b]) => a - b).map(([time, candle]) => ({
+    const actualCandles: PredictionCandle[] = [...buckets.entries()].sort(([a], [b]) => a - b).map(([time, candle]) => ({
       time: new Date(time * 1_000).toISOString(),
       open: candle.open,
       high: candle.high,
@@ -478,7 +537,21 @@ export async function registerPredictionMarketRoutes(
       close: candle.close,
       volume: formatUnits(candle.volume, Number(decimals)),
       trades: candle.trades,
-    })) };
+      synthetic: false,
+      source: 'trade',
+    }));
+    const initialPrice = Number(
+      (BigInt(marketConfig.initialActiveBin) * BigInt(market.tickX18) * 10_000n)
+      / 1_000_000_000_000_000_000n,
+    ) / 100;
+    return {
+      data: fillPredictionCandleGaps(
+        actualCandles,
+        query.data.interval,
+        new Date(market.createdAt),
+        initialPrice,
+      ),
+    };
   });
 
   app.get('/v1/markets/:id/depth', async (request, reply) => {

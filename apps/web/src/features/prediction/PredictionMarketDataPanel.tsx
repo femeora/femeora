@@ -52,18 +52,24 @@ export function PredictionMarketDataPanel({ market }: { market: ApiPredictionMar
     };
   }, [interval, market.id]);
 
-  const points = useMemo(() => {
-    const values = candles.map(candle => candle.close);
-    if (!values.length) return '';
-    if (values.length === 1) {
-      const y = 100 - values[0]!;
-      return `0,${y} 100,${y}`;
-    }
-    return values.map((value, index) => {
-      const x = (index / (values.length - 1)) * 100;
-      const y = 100 - value;
-      return `${x},${y}`;
-    }).join(' ');
+  const chart = useMemo(() => {
+    if (!candles.length) return { all: '', confirmed: '', markers: [] as { x: number; y: number; label: string }[] };
+    const coordinates = candles.map((candle, index) => ({
+      x: candles.length === 1 ? 50 : (index / (candles.length - 1)) * 100,
+      y: 100 - candle.close,
+      candle,
+    }));
+    const firstTrade = coordinates.findIndex(point => point.candle.trades > 0);
+    const all = coordinates.map(point => `${point.x},${point.y}`).join(' ');
+    const confirmed = firstTrade < 0
+      ? ''
+      : coordinates.slice(Math.max(0, firstTrade - 1)).map(point => `${point.x},${point.y}`).join(' ');
+    const markers = coordinates.filter(point => point.candle.trades > 0).map(point => ({
+      x: point.x,
+      y: point.y,
+      label: `${new Date(point.candle.time).toLocaleString()} · ${point.candle.close.toFixed(2)}% · ${point.candle.trades} trade${point.candle.trades === 1 ? '' : 's'} · ${point.candle.volume} USDG`,
+    }));
+    return { all, confirmed, markers };
   }, [candles]);
   const latest = candles.at(-1)?.close ?? market.probabilityBps / 100;
   const maximumDepth = Math.max(1, ...depth.map(level => Number(level.yes) + Number(level.collateral)));
@@ -79,10 +85,19 @@ export function PredictionMarketDataPanel({ market }: { market: ApiPredictionMar
         </div>
         <div className="relative mt-4 h-64 overflow-hidden border border-line bg-panel-2/30">
           {[0, 25, 50, 75, 100].map(value => <div key={value} className="absolute inset-x-0 border-t border-line/60" style={{ top: `${100 - value}%` }}><span className="absolute right-2 -translate-y-full bg-panel px-1 text-[10px] text-muted">{value}%</span></div>)}
-          {points ? <svg aria-label="YES probability history" className="absolute inset-0 size-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 100 100"><polyline fill="none" points={points} stroke="currentColor" strokeWidth="1.2" vectorEffect="non-scaling-stroke" className="text-signal" />{candles.length === 1 ? <circle cx="50" cy={100 - candles[0]!.close} r="1.5" vectorEffect="non-scaling-stroke" className="fill-signal" /> : null}</svg> : null}
-          {!loading && !points ? <div className="absolute inset-0 grid place-items-center px-6 text-center text-sm text-muted">The first confirmed trade will start the on-chain probability chart.</div> : null}
+          {chart.all ? <svg aria-label="YES probability history" className="absolute inset-0 size-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 100 100">
+            <polyline fill="none" points={chart.all} stroke="currentColor" strokeDasharray="3 3" strokeWidth="1" vectorEffect="non-scaling-stroke" className="text-muted/60" />
+            {chart.confirmed ? <polyline fill="none" points={chart.confirmed} stroke="currentColor" strokeWidth="1.4" vectorEffect="non-scaling-stroke" className="text-signal" /> : null}
+            {chart.markers.map(marker => <circle key={`${marker.x}-${marker.label}`} cx={marker.x} cy={marker.y} r="1.5" vectorEffect="non-scaling-stroke" className="fill-signal stroke-panel" strokeWidth="1"><title>{marker.label}</title></circle>)}
+          </svg> : null}
+          {!loading && !chart.all ? <div className="absolute inset-0 grid place-items-center px-6 text-center text-sm text-muted">Probability history will appear when market data is available.</div> : null}
           {loading ? <div className="absolute inset-0 grid place-items-center text-sm text-muted">Loading on-chain trades…</div> : null}
           {unavailable ? <div className="absolute inset-x-0 bottom-3 text-center text-xs text-down">Market data is temporarily unavailable.</div> : null}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
+          <span className="inline-flex items-center gap-2"><span className="h-px w-5 border-t border-dashed border-muted" />Bootstrap / carried price</span>
+          <span className="inline-flex items-center gap-2"><span className="h-0.5 w-5 bg-signal" />Confirmed on-chain history</span>
+          <span>Empty intervals keep the last confirmed probability with zero volume.</span>
         </div>
       </div>
       <div className="glass p-5">

@@ -85,6 +85,8 @@ export const ApiPredictionCandleSchema = z.object({
   close: z.number().min(0).max(100),
   volume: DecimalStringSchema,
   trades: z.number().int().nonnegative(),
+  synthetic: z.boolean(),
+  source: z.enum(['bootstrap', 'trade', 'carry']),
 });
 
 export const ApiPredictionDepthLevelSchema = z.object({
