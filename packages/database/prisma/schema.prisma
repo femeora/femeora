@@ -814,6 +814,22 @@ model PredictionTail {
   @@map("prediction_tails")
 }
 
+model PredictionMarketMetadata {
+  chainId         Int      @map("chain_id")
+  metadataHash    String   @map("metadata_hash") @db.Char(66)
+  creatorWallet   String   @map("creator_wallet") @db.VarChar(42)
+  question        String   @db.VarChar(280)
+  symbol          String   @db.VarChar(24)
+  resolutionSource String  @map("resolution_source") @db.Text
+  logoUrl         String?  @map("logo_url") @db.Text
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@id([chainId, metadataHash])
+  @@index([creatorWallet])
+  @@map("prediction_market_metadata")
+}
+
 model Session {
   id         String    @id @default(uuid()) @db.Uuid
   userId     String    @map("user_id") @db.Uuid

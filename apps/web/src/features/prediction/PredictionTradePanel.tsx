@@ -14,12 +14,12 @@ import { browserApiRequest } from '@/lib/api/client';
 
 type Side = 'buyYes' | 'sellYes' | 'buyNo' | 'sellNo';
 
-export function PredictionTradePanel({ market, embedded = false }: { market: ApiPredictionMarket; embedded?: boolean }) {
+export function PredictionTradePanel({ market, embedded = false, initialSide = 'buyYes' }: { market: ApiPredictionMarket; embedded?: boolean; initialSide?: Side }) {
   const wallet = useWallet();
   const showResult = useToast(state => state.show);
   const router = useRouter();
   const { mutate } = useSWRConfig();
-  const [side, setSide] = useState<Side>('buyYes');
+  const [side, setSide] = useState<Side>(initialSide);
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const [prepared, setPrepared] = useState<ApiPredictionTradePreparation | null>(null);

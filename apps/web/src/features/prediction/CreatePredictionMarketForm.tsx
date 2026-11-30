@@ -45,6 +45,7 @@ export function CreatePredictionMarketForm() {
     question: '',
     symbol: '',
     source: '',
+    logoUrl: '',
     close: utcInputValue(tomorrow),
     resolution: utcInputValue(nextWeek),
     initialProbability: '50',
@@ -77,7 +78,12 @@ export function CreatePredictionMarketForm() {
     setBusy(true);
     setError(null);
     try {
-      const metadataHash = keccak256(stringToHex(JSON.stringify({ question: form.question.trim(), source: form.source.trim() })));
+      const metadataHash = keccak256(stringToHex(JSON.stringify({
+        question: form.question.trim(),
+        symbol: form.symbol.trim().toUpperCase(),
+        source: form.source.trim(),
+        logoUrl: form.logoUrl.trim() || null,
+      })));
       const prepared = await browserApiRequest('/v1/markets/prepare', ApiPredictionMarketPreparationSchema, {
         method: 'POST',
         body: {
@@ -85,6 +91,8 @@ export function CreatePredictionMarketForm() {
           question: form.question.trim(),
           symbol: form.symbol.trim().toUpperCase(),
           metadataHash,
+          resolutionSource: form.source.trim(),
+          ...(form.logoUrl.trim() ? { logoUrl: form.logoUrl.trim() } : {}),
           tickX18: '10000000000000000',
           initialActiveBin: Math.round(Number(form.initialProbability)),
           tradingCloseTime: utcDate(form.close).toISOString(),
@@ -128,7 +136,15 @@ export function CreatePredictionMarketForm() {
           <input className={input} value={form.symbol} readOnly={symbolMode === 'auto'} onChange={e => set('symbol', e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 24))} placeholder="ETH-5K-DEC26" />
           <span className="mt-1 block text-[10px] uppercase tracking-wider text-muted">{symbolMode === 'auto' ? 'Generated from the question' : '2–24 characters · letters, numbers and hyphens'}</span>
         </label>
-        <label><span className="t-label text-muted">Independent resolution source</span><input className={input} value={form.source} onChange={e => set('source', e.target.value)} placeholder="https://..." /></label>
+        <label><span className="t-label text-muted">Independent resolution source</span><input className={input} type="url" value={form.source} onChange={e => set('source', e.target.value)} placeholder="https://..." /></label>
+        <label className="md:col-span-2">
+          <span className="t-label text-muted">Market logo URL · optional</span>
+          <div className="mt-2 flex items-center gap-3">
+            {form.logoUrl ? <img src={form.logoUrl} alt="Market logo preview" className="size-12 rounded-full border border-line object-cover" /> : null}
+            <input className="glass-control min-h-11 min-w-0 flex-1 px-3 text-fg" type="url" value={form.logoUrl} onChange={e => set('logoUrl', e.target.value)} placeholder="https://.../market-logo.png" />
+          </div>
+          <span className="mt-1 block text-[10px] uppercase tracking-wider text-muted">HTTPS image shown on Markets, market detail, and Feed cards</span>
+        </label>
         <label><span className="t-label text-muted">Trading closes · UTC</span><input className={input} type="datetime-local" value={form.close} min={utcInputValue(new Date())} onChange={e => set('close', e.target.value)} /><span className="mt-1 block text-[10px] uppercase tracking-wider text-muted">Entered and stored in UTC</span></label>
         <label><span className="t-label text-muted">Resolution deadline · UTC</span><input className={input} type="datetime-local" value={form.resolution} min={form.close} onChange={e => set('resolution', e.target.value)} /><span className="mt-1 block text-[10px] uppercase tracking-wider text-muted">Must be after trading closes</span></label>
         <label><span className="t-label text-muted">Initial YES probability · %</span><input className={input} type="number" min="1" max="99" step="1" value={form.initialProbability} onChange={e => set('initialProbability', e.target.value)} /></label>
@@ -142,6 +158,7 @@ export function CreatePredictionMarketForm() {
         <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
           <div className="sm:col-span-2"><dt className="t-label text-muted">Question</dt><dd className="mt-1">{form.question.trim()}</dd></div>
           <div><dt className="t-label text-muted">Market symbol</dt><dd className="mt-1">{form.symbol}</dd></div>
+          <div><dt className="t-label text-muted">Market logo</dt><dd className="mt-1">{form.logoUrl.trim() ? 'Custom logo attached' : 'Femeora market icon'}</dd></div>
           <div><dt className="t-label text-muted">YES starts at</dt><dd className="mt-1">{form.initialProbability}%</dd></div>
           <div><dt className="t-label text-muted">Collateral cap</dt><dd className="mt-1">{form.collateralCap} USDG</dd></div>
           <div><dt className="t-label text-muted">Trading closes</dt><dd className="mt-1">{formatUtc(form.close)}</dd></div>
@@ -152,7 +169,7 @@ export function CreatePredictionMarketForm() {
       </div> : null}
       {!timingValid ? <p className="mt-4 text-sm text-down">Trading close must be in the future, and the resolution deadline must be later. All times use UTC.</p> : null}
       {error ? <p className="mt-4 text-sm text-down">{error}</p> : null}
-      <Button variant="primary" className="mt-5 w-full" disabled={busy || !timingValid || form.question.trim().length < 12 || !form.symbol || !form.source} onClick={() => reviewing ? void execute() : wallet.account ? setReviewing(true) : void wallet.connect()}>
+      <Button variant="primary" className="mt-5 w-full" disabled={busy || !timingValid || form.question.trim().length < 12 || !form.symbol || !form.source.startsWith('https://') || Boolean(form.logoUrl && !form.logoUrl.startsWith('https://'))} onClick={() => reviewing ? void execute() : wallet.account ? setReviewing(true) : void wallet.connect()}>
         {busy ? 'Confirming market…' : wallet.account ? reviewing ? 'Create market on mainnet' : 'Review mainnet market' : 'Connect wallet'}
       </Button>
     </div>

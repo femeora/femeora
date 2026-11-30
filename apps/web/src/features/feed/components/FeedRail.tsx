@@ -19,17 +19,19 @@ export function FeedRail() {
   const { data, error, isLoading, mutate } = useApiResource('/v1/feed/rail', ApiFeedRailSchema);
   const trendingPools = data?.trendingPools ?? [];
   const topCallers = data?.topCallers ?? [];
+  const trendingWindowLabel = data?.trendingWindow === 'all' ? 'All time' : '24h';
+  const callersWindowLabel = data?.callersWindow === 'all' ? 'All time' : '24h';
   return (
     <aside aria-label="Trending" className="hidden flex-col gap-8 py-6 pr-gutter xl:flex">
       <section>
-        <h2 className="t-label mb-3 text-muted">Trending by callouts</h2>
+        <h2 className="t-label mb-3 flex items-center justify-between gap-3 text-muted"><span>Trending by callouts</span><span className="text-faint">{trendingWindowLabel}</span></h2>
         <ol className="glass rounded-[2px] px-4">
           {isLoading ? <li className="py-4 text-sm text-muted">Loading pools…</li> : null}
           {!isLoading && !error && trendingPools.length === 0 ? (
             <li className="py-5">
               <p className="text-sm">No trending pools yet</p>
               <p className="mt-1 text-xs leading-relaxed text-muted">
-                The first confirmed callout starts this 24h ranking.
+                The first confirmed callout starts this ranking.
               </p>
             </li>
           ) : null}
@@ -69,7 +71,7 @@ export function FeedRail() {
       </section>
 
       <section>
-        <h2 className="t-label mb-3 text-muted">Top callers 24h</h2>
+        <h2 className="t-label mb-3 flex items-center justify-between gap-3 text-muted"><span>Top callers</span><span className="text-faint">{callersWindowLabel}</span></h2>
         <ol className="glass rounded-[2px] px-4">
           {isLoading ? <li className="py-4 text-sm text-muted">Loading callers…</li> : null}
           {!isLoading && !error && topCallers.length === 0 ? (

@@ -3,6 +3,7 @@ import Link from 'next/link';
 
 import { ButtonLink } from '@/components/ui/ButtonLink';
 import { ArrowRight } from '@/components/ui/icons';
+import { PredictionMarketLogo } from '@/features/prediction/PredictionMarketLogo';
 import { getPredictionMarkets } from '@/lib/api/server';
 
 export const dynamic = 'force-dynamic';
@@ -36,7 +37,7 @@ export default async function MarketsPage() {
             <li key={market.id}>
               <Link href={`/m/${market.id}`} className="glass block min-h-52 p-5 transition-colors hover:border-line-strong">
                 <div className="flex items-start justify-between gap-4">
-                  <span className="t-label text-muted">Market #{market.id}</span>
+                  <span className="flex items-center gap-3"><PredictionMarketLogo logoUrl={market.logoUrl} question={market.question} /><span className="t-label text-muted">{market.symbol ?? `Market #${market.id}`}</span></span>
                   <span className={`t-label ${market.state === 'trading' ? 'text-up' : 'text-muted'}`}>{market.state}</span>
                 </div>
                 <h2 className="mt-4 text-lg font-medium leading-snug">{market.question}</h2>

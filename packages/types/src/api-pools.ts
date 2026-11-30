@@ -363,6 +363,8 @@ export const ApiLeaderboardSchema = z.object({
 export type ApiLeaderboardRow = z.infer<typeof ApiLeaderboardRowSchema>;
 
 export const ApiFeedRailSchema = z.object({
+  trendingWindow: z.enum(['24h', 'all']),
+  callersWindow: z.enum(['24h', 'all']),
   trendingPools: z.array(
     z.object({
       chainId: z.number().int().positive(),

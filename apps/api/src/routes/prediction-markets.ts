@@ -1,11 +1,10 @@
-import type { FastifyInstance } from 'fastify';
-import type { FastifyReply } from 'fastify';
 import { prisma } from '@fomeora/database';
-import { encodeFunctionData, erc20Abi, formatUnits, getAddress, parseAbi, parseAbiItem, parseUnits, toHex, type Address, type Hex } from 'viem';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { encodeFunctionData, erc20Abi, formatUnits, getAddress, keccak256, parseAbi, parseAbiItem, parseUnits, stringToHex, toHex, type Address, type Hex } from 'viem';
 import { z } from 'zod';
 
-import type { ApiChainClient } from '../core/chain-client.js';
 import { resolveSession, SESSION_COOKIE_NAME } from '../core/auth/session.js';
+import type { ApiChainClient } from '../core/chain-client.js';
 import { validateCalloutCaption } from '../core/security/anti-phishing.js';
 
 const address = z.string().regex(/^0x[a-fA-F0-9]{40}$/).transform(value => getAddress(value));
@@ -84,6 +83,8 @@ const createMarketRequest = z.object({
   question: z.string().trim().min(12).max(280),
   symbol: z.string().trim().min(2).max(24).regex(/^[A-Za-z0-9-]+$/),
   metadataHash: bytes32,
+  resolutionSource: z.string().url().max(2_048).refine(value => value.startsWith('https://')),
+  logoUrl: z.string().url().max(2_048).refine(value => value.startsWith('https://')).optional(),
   tickX18: z.string().regex(/^\d+$/),
   initialActiveBin: z.number().int().positive().max(65_535),
   tradingCloseTime: z.string().datetime(),
@@ -205,7 +206,7 @@ async function questionMap(client: ApiChainClient, factory: Address, fromBlock: 
   return new Map(logs.map(log => [log.args.marketId?.toString(), log.args.question ?? 'Prediction market']));
 }
 
-async function marketJson(client: ApiChainClient, factory: Address, id: bigint, question: string) {
+async function marketJson(client: ApiChainClient, chainId: number, factory: Address, id: bigint, question: string) {
   const market = await client.readContract({
     address: factory,
     abi: factoryAbi,
@@ -220,11 +221,18 @@ async function marketJson(client: ApiChainClient, factory: Address, id: bigint, 
     client.readContract({ address: resolver, abi: resolverAbi, functionName: 'proposals', args: [market.vault] }),
   ]);
   const probabilityBps = Number((BigInt(activeBin) * market.tickX18 * 10_000n) / 1_000_000_000_000_000_000n);
+  const metadata = await prisma.predictionMarketMetadata.findUnique({
+    where: { chainId_metadataHash: { chainId, metadataHash: market.metadataHash.toLowerCase() } },
+    select: { symbol: true, logoUrl: true, resolutionSource: true },
+  });
   return {
     id: id.toString(),
     question,
     questionHash: market.questionHash,
     metadataHash: market.metadataHash,
+    symbol: metadata?.symbol ?? null,
+    logoUrl: metadata?.logoUrl ?? null,
+    resolutionSource: metadata?.resolutionSource ?? null,
     vault: market.vault,
     yesToken: market.yesToken,
     noToken: market.noToken,
@@ -267,7 +275,7 @@ export async function registerPredictionMarketRoutes(
     ]);
     const ids = Array.from({ length: Number(count) }, (_, index) => BigInt(index + 1));
     const data = await Promise.all(
-      ids.reverse().map(id => marketJson(client, factory, id, questions.get(id.toString()) ?? `Market #${id}`))
+      ids.reverse().map(id => marketJson(client, chainId, factory, id, questions.get(id.toString()) ?? `Market #${id}`))
     );
     return { data };
   });
@@ -279,6 +287,7 @@ export async function registerPredictionMarketRoutes(
     const questions = await questionMap(client, factory, BigInt(deploymentBlock));
     return marketJson(
       client,
+      chainId,
       factory,
       params.data.id,
       questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`
@@ -290,7 +299,7 @@ export async function registerPredictionMarketRoutes(
     const params = z.object({ id: z.coerce.bigint().positive(), wallet: address }).safeParse(request.params);
     if (!params.success) return reply.status(400).send({ error: 'INVALID_MARKET_ACCOUNT' });
     const questions = await questionMap(client, factory, BigInt(deploymentBlock));
-    const market = await marketJson(client, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
+    const market = await marketJson(client, chainId, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
     const [collateral, decimals] = await Promise.all([
       client.readContract({ address: factory, abi: factoryAbi, functionName: 'collateral' }),
       client.readContract({ address: factory, abi: factoryAbi, functionName: 'collateralDecimals' }),
@@ -396,7 +405,7 @@ export async function registerPredictionMarketRoutes(
     const query = z.object({ interval: z.enum(['5m', '15m', '1h', '4h']).default('1h') }).safeParse(request.query);
     if (!params.success || !query.success) return reply.status(400).send({ error: 'INVALID_MARKET_CANDLES_QUERY' });
     const questions = await questionMap(client, factory, BigInt(deploymentBlock));
-    const market = await marketJson(client, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
+    const market = await marketJson(client, chainId, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
     const logs = await client.getLogs({ address: market.pool, event: predictionSwap, fromBlock: BigInt(deploymentBlock), toBlock: 'latest' });
     const blockNumbers = [...new Set(logs.map(log => log.blockNumber?.toString()).filter((value): value is string => Boolean(value)))];
     const blocks = await Promise.all(blockNumbers.map(async value => {
@@ -443,7 +452,7 @@ export async function registerPredictionMarketRoutes(
     const params = z.object({ id: z.coerce.bigint().positive() }).safeParse(request.params);
     if (!params.success) return reply.status(400).send({ error: 'INVALID_MARKET_ID' });
     const questions = await questionMap(client, factory, BigInt(deploymentBlock));
-    const market = await marketJson(client, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
+    const market = await marketJson(client, chainId, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
     const maximumBin = Number(1_000_000_000_000_000_000n / BigInt(market.tickX18)) - 1;
     const from = Math.max(1, market.activeBin - 16);
     const to = Math.min(maximumBin, market.activeBin + 16);
@@ -472,6 +481,16 @@ export async function registerPredictionMarketRoutes(
     if (tradingCloseTime <= now || resolutionDeadline <= tradingCloseTime) {
       return reply.status(400).send({ error: 'INVALID_MARKET_TIMING' });
     }
+    const canonicalMetadata = JSON.stringify({
+      question: body.data.question,
+      symbol: body.data.symbol,
+      source: body.data.resolutionSource,
+      logoUrl: body.data.logoUrl ?? null,
+    });
+    const expectedMetadataHash = keccak256(stringToHex(canonicalMetadata));
+    if (expectedMetadataHash.toLowerCase() !== body.data.metadataHash.toLowerCase()) {
+      return reply.status(400).send({ error: 'INVALID_MARKET_METADATA_HASH' });
+    }
     const data = encodeFunctionData({
       abi: factoryAbi,
       functionName: 'createMarket',
@@ -490,6 +509,30 @@ export async function registerPredictionMarketRoutes(
       }],
     });
     const gas = await client.estimateGas({ account: body.data.walletAddress, to: factory, data });
+    await prisma.predictionMarketMetadata.upsert({
+      where: {
+        chainId_metadataHash: {
+          chainId,
+          metadataHash: body.data.metadataHash.toLowerCase(),
+        },
+      },
+      create: {
+        chainId,
+        metadataHash: body.data.metadataHash.toLowerCase(),
+        creatorWallet: body.data.walletAddress.toLowerCase(),
+        question: body.data.question,
+        symbol: body.data.symbol,
+        resolutionSource: body.data.resolutionSource,
+        logoUrl: body.data.logoUrl ?? null,
+      },
+      update: {
+        creatorWallet: body.data.walletAddress.toLowerCase(),
+        question: body.data.question,
+        symbol: body.data.symbol,
+        resolutionSource: body.data.resolutionSource,
+        logoUrl: body.data.logoUrl ?? null,
+      },
+    });
     return {
       transaction: { chainId, to: factory, data, value: '0x0', gas: toHex((gas * 120n) / 100n) },
       expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
@@ -504,6 +547,7 @@ export async function registerPredictionMarketRoutes(
     const questions = await questionMap(client, factory, BigInt(deploymentBlock));
     const market = await marketJson(
       client,
+      chainId,
       factory,
       params.data.id,
       questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`
@@ -592,7 +636,7 @@ export async function registerPredictionMarketRoutes(
       return reply.status(400).send({ error: 'INVALID_PREDICTION_LIQUIDITY_RANGE' });
     }
     const questions = await questionMap(client, factory, BigInt(deploymentBlock));
-    const market = await marketJson(client, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
+    const market = await marketJson(client, chainId, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
     const [collateral, decimals] = await Promise.all([
       client.readContract({ address: factory, abi: factoryAbi, functionName: 'collateral' }),
       client.readContract({ address: factory, abi: factoryAbi, functionName: 'collateralDecimals' }),
@@ -655,7 +699,7 @@ export async function registerPredictionMarketRoutes(
     const body = resolutionRequest.safeParse(request.body);
     if (!params.success || !body.success) return reply.status(400).send({ error: 'INVALID_RESOLUTION_ACTION' });
     const questions = await questionMap(client, factory, BigInt(deploymentBlock));
-    const market = await marketJson(client, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
+    const market = await marketJson(client, chainId, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
     let to: Address;
     let data: Hex;
     if (body.data.action === 'redeem') {
@@ -717,7 +761,7 @@ export async function registerPredictionMarketRoutes(
     const body = outcomeRequest.safeParse(request.body);
     if (!params.success || !body.success) return reply.status(400).send({ error: 'INVALID_OUTCOME_ACTION' });
     const questions = await questionMap(client, factory, BigInt(deploymentBlock));
-    const market = await marketJson(client, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
+    const market = await marketJson(client, chainId, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
     const [collateral, decimals] = await Promise.all([
       client.readContract({ address: factory, abi: factoryAbi, functionName: 'collateral' }),
       client.readContract({ address: factory, abi: factoryAbi, functionName: 'collateralDecimals' }),

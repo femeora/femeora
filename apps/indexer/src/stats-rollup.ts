@@ -18,12 +18,6 @@ const WINDOWS = [
 ] as const;
 
 function windowCutoff(window: (typeof WINDOWS)[number], now: Date): Date | null {
-  if (window.name === '7d') {
-    const daysSinceMonday = (now.getUTCDay() + 6) % 7;
-    return new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - daysSinceMonday)
-    );
-  }
   return window.milliseconds === null ? null : new Date(now.getTime() - window.milliseconds);
 }
 

@@ -1,6 +1,7 @@
 'use client';
 
 import type { ApiPredictionMarket } from '@fomeora/types';
+import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 
 import { Tabs } from '@/components/ui/Tabs';
@@ -35,6 +36,9 @@ const utcDateTime = (value: string) =>
   }).format(new Date(value)) + ' UTC';
 
 export function PredictionMarketTerminal({ market }: { market: ApiPredictionMarket }) {
+  const searchParams = useSearchParams();
+  const requestedSide = searchParams.get('side');
+  const initialSide = requestedSide === 'buyNo' || requestedSide === 'sellYes' || requestedSide === 'sellNo' ? requestedSide : 'buyYes';
   const [marketTab, setMarketTab] = useState<MarketTab>('market');
   const [transactionTab, setTransactionTab] = useState<TransactionTab>('trade');
   const probability = market.probabilityBps / 100;
@@ -90,7 +94,7 @@ export function PredictionMarketTerminal({ market }: { market: ApiPredictionMark
           onChange={setTransactionTab}
           listClassName="overflow-x-auto px-4"
         >
-          {transactionTab === 'trade' ? <PredictionTradePanel market={market} embedded /> : null}
+          {transactionTab === 'trade' ? <PredictionTradePanel market={market} embedded initialSide={initialSide} /> : null}
           {transactionTab === 'sets' ? <OutcomeVaultPanel market={market} embedded /> : null}
           {transactionTab === 'liquidity' ? <PredictionLiquidityPanel market={market} embedded /> : null}
         </Tabs>

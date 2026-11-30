@@ -37,7 +37,7 @@ function afterCursor<T extends { id: string }>(items: T[], cursor: string | unde
 export async function registerFeedRoutes(app: FastifyInstance, chainId: number) {
   app.get('/v1/feed/rail', async () => {
     const since = new Date(Date.now() - 24 * 60 * 60 * 1_000);
-    const [poolCounts, topCallers] = await Promise.all([
+    const [poolCounts24h, topCallers24h] = await Promise.all([
       prisma.callout.groupBy({
         by: ['poolId'],
         where: {
@@ -59,6 +59,33 @@ export async function registerFeedRoutes(app: FastifyInstance, chainId: number) 
         take: 3,
       }),
     ]);
+    const [poolCountsAll, topCallersAll] = await Promise.all([
+      poolCounts24h.length > 0
+        ? Promise.resolve([])
+        : prisma.callout.groupBy({
+              by: ['poolId'],
+              where: {
+                ...visibleCalloutWhere,
+                chainId,
+                pool: { canonical: true },
+              },
+              _count: { poolId: true },
+              orderBy: { _count: { poolId: 'desc' } },
+              take: 3,
+            }),
+      topCallers24h.length > 0
+        ? Promise.resolve([])
+        : prisma.userStat.findMany({
+              where: { window: 'all', user: { banned: false } },
+              include: {
+                user: { select: { handle: true, name: true, avatarUrl: true, xVerified: true } },
+              },
+              orderBy: [{ score: 'desc' }, { rank: 'asc' }, { userId: 'asc' }],
+              take: 3,
+            }),
+    ]);
+    const poolCounts = poolCounts24h.length > 0 ? poolCounts24h : poolCountsAll;
+    const topCallers = topCallers24h.length > 0 ? topCallers24h : topCallersAll;
     const pools =
       poolCounts.length === 0
         ? []
@@ -107,6 +134,8 @@ export async function registerFeedRoutes(app: FastifyInstance, chainId: number) 
     );
     const poolById = new Map(pools.map(pool => [pool.id, pool]));
     return {
+      trendingWindow: poolCounts24h.length > 0 ? '24h' : 'all',
+      callersWindow: topCallers24h.length > 0 ? '24h' : 'all',
       trendingPools: poolCounts.flatMap(row => {
         const pool = poolById.get(row.poolId);
         if (!pool) return [];
