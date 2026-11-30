@@ -1,5 +1,6 @@
 'use client';
 
+import type { ApiPredictionCandle } from '@fomeora/types';
 import {
   ColorType,
   createChart,
@@ -16,8 +17,6 @@ import {
 import { useEffect, useRef, useState } from 'react';
 
 import { tokenColor } from '@/lib/theme';
-
-import type { ApiPredictionCandle } from '@fomeora/types';
 
 type ChartMode = 'candles' | 'line';
 
