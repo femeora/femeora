@@ -1,18 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import assert from 'node:assert/strict';
+import test from 'node:test';
 
 import { pickTelegramHandle } from './handle.js';
 
-describe('pickTelegramHandle', () => {
-  it('uses the Telegram username when free', async () => {
-    expect(await pickTelegramHandle('alice_dev', async () => false)).toBe('alice_dev');
-  });
+test('uses the Telegram username when free', async () => {
+  assert.equal(await pickTelegramHandle('alice_dev', async () => false), 'alice_dev');
+});
 
-  it('suffixes when the username is taken', async () => {
-    expect(await pickTelegramHandle('alice_dev', async h => h === 'alice_dev')).toBe('alice_dev_tg');
-  });
+test('suffixes when the username is taken', async () => {
+  assert.equal(await pickTelegramHandle('alice_dev', async h => h === 'alice_dev'), 'alice_dev_tg');
+});
 
-  it('never exposes a numeric id and falls back to a random token', async () => {
-    expect(await pickTelegramHandle(null, async () => false)).toMatch(/^tg_[0-9a-f]{8}$/);
-    expect(await pickTelegramHandle('a b', async () => false)).toMatch(/^tg_[0-9a-f]{8}$/);
-  });
+test('never exposes a numeric id and falls back to a random token', async () => {
+  assert.match(await pickTelegramHandle(null, async () => false), /^tg_[0-9a-f]{8}$/);
+  assert.match(await pickTelegramHandle('a b', async () => false), /^tg_[0-9a-f]{8}$/);
 });
