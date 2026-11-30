@@ -1,6 +1,6 @@
 import { prisma } from '@fomeora/database';
-import type { FastifyInstance } from 'fastify';
 import { resolveAlertPreferences, TelegramAlertUpdateSchema } from '@fomeora/types';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import {
@@ -10,6 +10,7 @@ import {
   SESSION_COOKIE_OPTIONS,
 } from '../core/auth/session.js';
 import { TelegramInitDataError, verifyTelegramInitData } from '../core/security/telegram-init-data.js';
+import { pickTelegramHandle } from '../core/telegram/handle.js';
 
 const telegramAuthSchema = z.object({
   initData: z.string().min(1).max(16_384),
@@ -75,7 +76,11 @@ export async function registerTelegramRoutes(
         : await prisma.user.create({
             data: {
               xId: null,
-              handle: `tg_${telegram.user.id}`,
+              handle: await pickTelegramHandle(
+                telegram.user.username,
+                async candidate =>
+                  (await prisma.user.count({ where: { handle: { equals: candidate, mode: 'insensitive' } } })) > 0,
+              ),
               name: [telegram.user.firstName, telegram.user.lastName].filter(Boolean).join(' '),
             },
           });
