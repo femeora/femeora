@@ -1,3 +1,4 @@
+import { CHAINS } from '@fomeora/types';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -11,6 +12,7 @@ import {
   activeBinPrice,
   type LivePoolStats,
 } from '@/features/pool/model/live';
+import { withChain } from '@/lib/api/chain-context';
 import {
   FomeoraApiError,
   getPool,
@@ -22,6 +24,7 @@ import {
   getPoolTrades,
 } from '@/lib/api/server';
 import type { ApiPoolDetail } from '@/lib/api/types';
+import { chainSlugFromParam } from '@/lib/chain';
 
 export const dynamic = 'force-dynamic';
 
@@ -85,7 +88,7 @@ function Unavailable() {
   );
 }
 
-export default async function PoolPage({ params }: PageProps) {
+async function PoolPageContent({ params }: PageProps, expectedChainId: number) {
   let detail: ApiPoolDetail;
   try {
     detail = await getPool(params.pool);
@@ -93,7 +96,7 @@ export default async function PoolPage({ params }: PageProps) {
     if (error instanceof FomeoraApiError && error.status === 404) notFound();
     return <Unavailable />;
   }
-  if (String(detail.chainId) !== params.chain) notFound();
+  if (detail.chainId !== expectedChainId) notFound();
 
   const activeBin = detail.activeBin ?? 0;
   const from = Math.max(-10_000, activeBin - 40);
@@ -180,4 +183,11 @@ export default async function PoolPage({ params }: PageProps) {
       callouts={callouts.data.map(callout => apiCalloutToCallout(callout, detail, reference15m.data.length > 0 ? reference15m.data : pool15m.data))}
     />
   );
+}
+
+export default function PoolPage({ params }: PageProps) {
+  const slug = chainSlugFromParam(params.chain);
+  if (!slug) notFound();
+  // Reads for this page go to the chain named in the URL, not the visitor's chain cookie.
+  return withChain(slug, () => PoolPageContent({ params }, CHAINS[slug].chainId));
 }

@@ -1,10 +1,12 @@
 import { poolFactoryAbi, poolRegistryAbi, tryGetFomeoraDeployment } from '@fomeora/contracts-sdk';
 import { Prisma, prisma } from '@fomeora/database';
 import { binForPriceX18, PRICE_SCALE, priceFromBinX18, rawUnitsToDecimal } from '@fomeora/sdk';
+import { ROBINHOOD_CHAIN_ID } from '@fomeora/types';
 import type { FastifyInstance } from 'fastify';
 import { encodeAbiParameters, encodeFunctionData, getAddress, keccak256, parseAbi, parseUnits, toHex, zeroAddress, type Address } from 'viem';
 import { z } from 'zod';
 
+import { curatedAssets } from '../core/assets/curated.js';
 import { robinhoodAssets, robinhoodReferencePrice } from '../core/assets/robinhood.js';
 import type { ApiChainClient } from '../core/chain-client.js';
 
@@ -141,8 +143,9 @@ export async function registerPoolCreationRoutes(app: FastifyInstance, chainId: 
         app.log.warn({ error }, 'Unable to refresh on-chain token supply cache');
       });
     }
-    let stocks;
-    try {
+    let stocks: Awaited<ReturnType<typeof robinhoodAssets>> = [];
+    // Tokenized stocks exist only on Robinhood Chain; other chains never list them.
+    if (chainId === ROBINHOOD_CHAIN_ID) try {
       stocks = await robinhoodAssets(chainId);
       // Catalog persistence must not hold the user-facing request open. The
       // database is a resilience cache; the fetched catalog can be returned now.
@@ -150,7 +153,7 @@ export async function registerPoolCreationRoutes(app: FastifyInstance, chainId: 
         app.log.warn({ error }, 'Unable to refresh the Robinhood asset cache');
       });
     } catch {
-      const cached = await prisma.assetCatalog.findMany({ where: { chainId: 4663, source: 'robinhood', status: 'ASSET_STATUS_ACTIVE' } });
+      const cached = await prisma.assetCatalog.findMany({ where: { chainId: ROBINHOOD_CHAIN_ID, source: 'robinhood', status: 'ASSET_STATUS_ACTIVE' } });
       stocks = cached.map(asset => ({
         address: getAddress(asset.address), symbol: asset.symbol, name: asset.name, decimals: asset.decimals,
         chainId: asset.chainId, totalSupplyRaw: asset.totalSupplyRaw?.toFixed(0) ?? null, logoUrl: asset.logoUrl, category: asset.category === 'etf' ? 'etf' as const : 'stock' as const,
@@ -159,14 +162,20 @@ export async function registerPoolCreationRoutes(app: FastifyInstance, chainId: 
         tradingStatus: { market: asset.marketStatus, extended: asset.extendedStatus, overnight: asset.overnightStatus },
       }));
     }
-    const curatedAssets = curatedCatalog.map(asset => ({
+    const staticAssets = curatedAssets(chainId).map(asset => ({
+      address: getAddress(asset.address), symbol: asset.symbol, name: asset.name, decimals: asset.decimals,
+      chainId, totalSupplyRaw: null, logoUrl: null, category: asset.category,
+      executable: true, source: 'chain' as const, isin: null,
+      tradingStatus: null, currentMultiplier: null,
+    }));
+    const catalogAssets = curatedCatalog.map(asset => ({
       address: getAddress(asset.address), symbol: asset.symbol, name: asset.name, decimals: asset.decimals,
       chainId: asset.chainId, totalSupplyRaw: asset.totalSupplyRaw?.toFixed(0) ?? null, logoUrl: asset.logoUrl,
       category: asset.category === 'stablecoin' ? 'stablecoin' as const : 'crypto' as const,
       executable: asset.chainId === chainId, source: 'chain' as const, isin: null,
       tradingStatus: null, currentMultiplier: null,
     }));
-    const byIdentity = new Map([...chainAssets, ...curatedAssets, ...stocks]
+    const byIdentity = new Map([...staticAssets, ...chainAssets, ...catalogAssets, ...stocks]
       .map(asset => [`${asset.chainId}:${asset.address.toLowerCase()}`, asset]));
     const data = [...byIdentity.values()].map(asset => {
       const display = displayByAddress.get(asset.address.toLowerCase());

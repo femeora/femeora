@@ -459,8 +459,8 @@ export const ApiChainConfigSchema = z.object({
   explorerUrl: z.string().url(),
   protocolDeployed: z.boolean(),
   nativeCurrency: z.object({
-    name: z.literal('Ether'),
-    symbol: z.literal('ETH'),
+    name: z.string().min(1).max(32),
+    symbol: z.string().min(1).max(12),
     decimals: z.literal(18),
   }),
 });

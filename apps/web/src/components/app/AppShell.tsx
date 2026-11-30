@@ -20,6 +20,7 @@ import { useWallet } from '@/features/wallet/store';
 import { cn } from '@/lib/cn';
 
 import { AppBottomNav, AppTopNav } from './AppNav';
+import { ChainSwitcher } from './ChainSwitcher';
 
 /**
  * Frame for every in-app screen. Separate from the landing chrome: one compact
@@ -48,7 +49,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <AppTopNav />
           <p className="t-label ml-auto hidden items-center gap-2 text-muted lg:flex">
             <StatusDot tone="up" />
-            {config ? <ChainBadge network={config.network} /> : <ChainBadge />}
+            {config ? <ChainBadge network={config.network} chainName={config.chainName} /> : <ChainBadge />}
           </p>
           <a
             href={site.x.href}
@@ -61,6 +62,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span>@{site.x.handle}</span>
           </a>
           <div className="ml-auto flex min-w-0 items-center gap-1 lg:ml-0">
+            <ChainSwitcher />
             <NotificationBell />
             <AccountButton />
           </div>

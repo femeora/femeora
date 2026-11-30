@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
+import { ALLOWED_CHAIN_IDS } from '@fomeora/types';
 import { config as loadDotenv } from 'dotenv';
 import { z } from 'zod';
 
 const networkSchema = z.enum(['testnet', 'mainnet']);
-const EXPECTED_CHAIN_IDS = { testnet: 46_630, mainnet: 4_663 } as const;
 const PLACEHOLDER = /(?:change[_-]?me|replace[_-]?me|your[_-]|example\.com|<[^>]+>|\$\{[^}]+\})/i;
 
 const emptyToUndefined = (value: unknown) => (value === '' ? undefined : value);
@@ -47,11 +47,11 @@ function validateCommon(
   },
   context: z.RefinementCtx
 ) {
-  if (value.CHAIN_ID !== EXPECTED_CHAIN_IDS[value.APP_NETWORK]) {
+  if (!(ALLOWED_CHAIN_IDS[value.APP_NETWORK] as readonly number[]).includes(value.CHAIN_ID)) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['CHAIN_ID'],
-      message: 'chain ID does not match APP_NETWORK',
+      message: 'chain ID is not supported for this APP_NETWORK',
     });
   }
   if (value.RPC_FALLBACK_URL && value.RPC_FALLBACK_URL === value.RPC_URL) {
@@ -85,6 +85,9 @@ const apiSchema = commonSchema
     X_CLIENT_SECRET: z.preprocess(emptyToUndefined, configuredString.optional()),
     X_APP_BEARER_TOKEN: z.preprocess(emptyToUndefined, configuredString.optional()),
     TELEGRAM_BOT_TOKEN: z.preprocess(emptyToUndefined, configuredString.optional()),
+    // Optional second chain served by the same API process under /plasma/v1/*.
+    PLASMA_RPC_URL: optionalUrl,
+    PLASMA_RPC_FALLBACK_URL: optionalUrl,
     LAUNCHPAD_FACTORY_ADDRESS: optionalAddress,
     LAUNCH_FACTORY_ADDRESS: optionalAddress,
     LAUNCH_IDENTITY_VERIFIER_ADDRESS: optionalAddress,
@@ -155,6 +158,8 @@ const webSchema = z
     WEB_BASE_URL: publicOrigin,
     HERO_CA_ADDRESS: optionalAddress,
     WALLETCONNECT_PROJECTID: z.preprocess(emptyToUndefined, configuredString.optional()),
+    // Shows the Plasma option in the chain switcher; set only once the API serves /plasma/v1/*.
+    PLASMA_ENABLED: z.preprocess(emptyToUndefined, z.enum(['true', 'false']).optional()),
   })
   .superRefine((value, context) => {
     if (value.NODE_ENV === 'production' && new URL(value.WEB_BASE_URL).protocol !== 'https:') {

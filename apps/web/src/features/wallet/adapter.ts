@@ -331,22 +331,50 @@ export async function readErc20Balance(
   }
 }
 
+/** Public chain metadata a wallet needs to add an unknown network. Never contains a private RPC URL. */
+export interface AddChainParams {
+  chainId: number;
+  chainName: string;
+  nativeCurrency: { name: string; symbol: string; decimals: number };
+  rpcUrl: string;
+  explorerUrl: string;
+}
+
 export async function switchInjectedChain(
   expectedChainId: number,
-  provider = injectedProvider()
+  provider = injectedProvider(),
+  addChain?: AddChainParams
 ): Promise<void> {
   if (!provider) throw new WalletAdapterError('WALLET_PROVIDER_NOT_FOUND');
+  const hexChainId = `0x${expectedChainId.toString(16)}`;
   try {
     await provider.request({
       method: 'wallet_switchEthereumChain',
-      params: [{ chainId: `0x${expectedChainId.toString(16)}` }],
+      params: [{ chainId: hexChainId }],
     });
   } catch (error) {
     const code = providerErrorCode(error);
     if (code === 4001) throw new WalletAdapterError('CHAIN_SWITCH_REJECTED');
-    // Server RPC URLs deliberately remain private; users add an unknown chain in their wallet UI.
-    if (code === 4902) throw new WalletAdapterError('CHAIN_NOT_ADDED');
-    throw new WalletAdapterError('CHAIN_SWITCH_FAILED');
+    if (code !== 4902) throw new WalletAdapterError('CHAIN_SWITCH_FAILED');
+    // Unknown chain: offer to add it using public metadata only (the RPC is the public endpoint).
+    if (!addChain) throw new WalletAdapterError('CHAIN_NOT_ADDED');
+    try {
+      await provider.request({
+        method: 'wallet_addEthereumChain',
+        params: [
+          {
+            chainId: hexChainId,
+            chainName: addChain.chainName,
+            nativeCurrency: addChain.nativeCurrency,
+            rpcUrls: [addChain.rpcUrl],
+            blockExplorerUrls: [addChain.explorerUrl],
+          },
+        ],
+      });
+    } catch (addError) {
+      if (providerErrorCode(addError) === 4001) throw new WalletAdapterError('CHAIN_SWITCH_REJECTED');
+      throw new WalletAdapterError('CHAIN_NOT_ADDED');
+    }
   }
 }
 

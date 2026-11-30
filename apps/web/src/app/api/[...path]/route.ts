@@ -1,4 +1,5 @@
 import { loadWebEnvironment } from '@fomeora/env';
+import { chainBySlug, DEFAULT_CHAIN_SLUG } from '@fomeora/types';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
@@ -68,7 +69,13 @@ async function proxy(
   context: { params: { path: string[] } },
 ): Promise<Response> {
   const path = safePath(context.params.path);
-  if (!path || (!path.startsWith('/v1/') && path !== '/health')) {
+  // An optional leading chain segment (`/plasma/v1/...`) selects a non-default chain on the API.
+  const [firstSegment] = context.params.path;
+  const chainPrefixed = Boolean(
+    firstSegment && firstSegment !== DEFAULT_CHAIN_SLUG && chainBySlug(firstSegment)
+  );
+  const apiPath = chainPrefixed && path ? path.slice(firstSegment!.length + 1) : path;
+  if (!path || !apiPath || (!apiPath.startsWith('/v1/') && apiPath !== '/health')) {
     return error(404, 'API_ROUTE_NOT_FOUND');
   }
   const declaredLength = Number(request.headers.get('content-length') ?? '0');

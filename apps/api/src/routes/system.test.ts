@@ -12,6 +12,7 @@ test('serves public chain metadata without an RPC URL', async () => {
     chainId: 46_630,
     chainName: 'Robinhood Chain Testnet',
     explorerUrl: 'https://testnet.robinhood.com',
+    nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
     protocolDeployed: true,
   });
   const response = await app.inject({ method: 'GET', url: '/v1/config' });

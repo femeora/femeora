@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { create } from 'zustand';
 
 import { browserApiRequest } from '@/lib/api/client';
+import { readBrowserChain } from '@/lib/chain';
 
 import {
   configureTransactionReceiptRpc,
@@ -22,6 +23,7 @@ import {
 const WalletRuntimeConfigSchema = z.object({
   projectId: z.string().min(1).nullable(),
   rpcUrl: z.string().url(),
+  chains: z.array(z.string()).default(['robinhood']),
 });
 
 type WalletStatus = 'idle' | 'unavailable' | 'disconnected' | 'connecting' | 'connected';
@@ -46,6 +48,8 @@ const setManuallyDisconnected = (value: boolean) => {
 
 interface WalletState {
   config: ApiChainConfig | null;
+  publicRpcUrl: string | null;
+  enabledChains: string[];
   account: `0x${string}` | null;
   chainId: number | null;
   status: WalletStatus;
@@ -61,6 +65,8 @@ const code = (error: unknown) => error instanceof WalletAdapterError ? error.cod
 
 export const useWallet = create<WalletState>((set, get) => ({
   config: null,
+  publicRpcUrl: null,
+  enabledChains: ['robinhood'],
   account: null,
   chainId: null,
   status: 'idle',
@@ -69,7 +75,7 @@ export const useWallet = create<WalletState>((set, get) => ({
   initialize: async () => {
     const [config, walletResponse] = await Promise.all([
       browserApiRequest('/v1/config', ApiChainConfigSchema),
-      fetch('/api/wallet-config', { cache: 'no-store' }).then(async response => {
+      fetch(`/api/wallet-config?chain=${readBrowserChain()}`, { cache: 'no-store' }).then(async response => {
         if (!response.ok) throw new Error('WALLET_CONFIG_UNAVAILABLE');
         return WalletRuntimeConfigSchema.parse(await response.json());
       }),
@@ -83,6 +89,7 @@ export const useWallet = create<WalletState>((set, get) => ({
         }
       : null;
     configureTransactionReceiptRpc(walletResponse.rpcUrl);
+    set({ publicRpcUrl: walletResponse.rpcUrl, enabledChains: walletResponse.chains });
     let provider = injectedProvider();
     if (!provider && walletConnect && !isManuallyDisconnected()) {
       try {
@@ -132,7 +139,20 @@ export const useWallet = create<WalletState>((set, get) => ({
     const config = get().config;
     if (!config) return set({ error: 'CHAIN_CONFIG_UNAVAILABLE' });
     try {
-      await switchInjectedChain(config.chainId);
+      const rpcUrl = get().publicRpcUrl;
+      await switchInjectedChain(
+        config.chainId,
+        undefined,
+        rpcUrl
+          ? {
+              chainId: config.chainId,
+              chainName: config.chainName,
+              nativeCurrency: config.nativeCurrency,
+              rpcUrl,
+              explorerUrl: config.explorerUrl,
+            }
+          : undefined
+      );
       const provider = injectedProvider();
       if (!provider) throw new WalletAdapterError('WALLET_PROVIDER_NOT_FOUND');
       const snapshot = await readWalletSnapshot(provider);

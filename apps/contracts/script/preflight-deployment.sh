@@ -47,7 +47,11 @@ fi
 
 expected_chain_id=46630
 if [[ "$network" == "mainnet" ]]; then
+  # Mainnet serves Robinhood Chain (4663) by default; Plasma (9745) is selected through CHAIN_ID.
   expected_chain_id=4663
+  if [[ "$configured_chain_id" == "9745" ]]; then
+    expected_chain_id=9745
+  fi
   if [[ "$mainnet_approved" != "true" ]]; then
     echo "mainnet deployment is locked until MAINNET_DEPLOYMENT_APPROVED=true after audit" >&2
     exit 1
@@ -73,7 +77,7 @@ fi
 
 balance="$(cast balance "$deployer")"
 if [[ "$balance" == "0" ]]; then
-  echo "deployer has no native ETH for gas" >&2
+  echo "deployer has no native gas token balance" >&2
   exit 1
 fi
 

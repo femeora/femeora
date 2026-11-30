@@ -16,6 +16,7 @@ interface Vm {
     function envString(string calldata name) external view returns (string memory);
     function envUint(string calldata name) external view returns (uint256);
     function envBool(string calldata name) external view returns (bool);
+    function envOr(string calldata name, string calldata defaultValue) external view returns (string memory);
     function startBroadcast(uint256 privateKey) external;
     function addr(uint256 privateKey) external view returns (address);
     function stopBroadcast() external;
@@ -45,7 +46,10 @@ contract Deploy {
         bool isTestnet = keccak256(bytes(network)) == keccak256("testnet");
         bool isMainnet = keccak256(bytes(network)) == keccak256("mainnet");
         require(isTestnet || isMainnet, "invalid network");
-        require(block.chainid == (isTestnet ? 46_630 : 4_663), "chain mismatch");
+        // Mainnet deployments target Robinhood Chain (4663) by default or Plasma (9745) when CHAIN_ID says so.
+        uint256 expectedChainId = isTestnet ? 46_630 : vm.envUint("CHAIN_ID");
+        require(isTestnet || expectedChainId == 4_663 || expectedChainId == 9_745, "unsupported chain");
+        require(block.chainid == expectedChainId, "chain mismatch");
         require(!isMainnet || vm.envBool("MAINNET_DEPLOYMENT_APPROVED"), "mainnet deployment locked");
 
         vm.startBroadcast(deployerPrivateKey);
@@ -123,7 +127,8 @@ contract Deploy {
         string memory json = vm.serializeAddress(key, "dlmmLens", address(lens));
         if (vm.envBool("WRITE_DEPLOYMENT_MANIFEST")) {
             vm.writeJson(
-                json, string.concat(vm.projectRoot(), "/deployments/", network, ".json")
+                json,
+                string.concat(vm.projectRoot(), "/deployments/", vm.envOr("DEPLOYMENT_MANIFEST_NAME", network), ".json")
             );
         }
     }

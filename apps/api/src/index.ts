@@ -4,34 +4,16 @@ import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
-import { tryGetFomeoraDeployment } from '@fomeora/contracts-sdk';
 import { prisma } from '@fomeora/database';
 import { loadApiEnvironment } from '@fomeora/env';
+import { CHAINS, chainById, PLASMA_CHAIN_ID } from '@fomeora/types';
 import Fastify from 'fastify';
-import type { Address, Hex } from 'viem';
 
+import { registerChainRoutes } from './chain-routes.js';
 import { SESSION_COOKIE_NAME } from './core/auth/session.js';
 import { createApiChainClient } from './core/chain-client.js';
 import { OutboxWakeup, pruneOutboxEvents } from './core/realtime/outbox.js';
 import { registerAuthRoutes } from './routes/auth.js';
-import { registerCalloutRoutes } from './routes/callouts.js';
-import { registerFeedRoutes } from './routes/feed.js';
-import { registerFemBurnRoutes } from './routes/fem-burn.js';
-import { registerLaunchRoutes } from './routes/launches.js';
-import { registerLaunchpadShareRoutes } from './routes/launchpad-shares.js';
-import { registerPoolCreationRoutes } from './routes/pool-creation.js';
-import { registerPoolScreenerRoutes } from './routes/pool-screener.js';
-import { registerPoolRoutes } from './routes/pools.js';
-import { registerPredictionMarketRoutes } from './routes/prediction-markets.js';
-import { registerPositionActionRoutes } from './routes/position-actions.js';
-import { registerPositionCreateRoutes } from './routes/position-create.js';
-import { registerPositionRoutes } from './routes/positions.js';
-import { registerRealtimeRoutes } from './routes/realtime.js';
-import { registerSocialRoutes } from './routes/social.js';
-import { registerSwapRoutes } from './routes/swaps.js';
-import { registerSystemRoutes } from './routes/system.js';
-import { registerTailPrepareRoutes } from './routes/tail-prepare.js';
-import { registerTailRoutes } from './routes/tail.js';
 import { registerTelegramRoutes } from './routes/telegram.js';
 
 export async function createServer(environment = loadApiEnvironment()) {
@@ -173,63 +155,50 @@ export async function createServer(environment = loadApiEnvironment()) {
   await registerTelegramRoutes(app, {
     ...(environment.TELEGRAM_BOT_TOKEN ? { botToken: environment.TELEGRAM_BOT_TOKEN } : {}),
   });
-  await registerCalloutRoutes(app, environment.CHAIN_ID);
-  await registerFeedRoutes(app, environment.CHAIN_ID);
-  await registerFemBurnRoutes(
+  const homeChain = chainById(environment.CHAIN_ID);
+  await registerChainRoutes(
     app,
-    environment.CHAIN_ID,
-    chainClient,
-    environment.FEM_BUYBACK_BURNER_ADDRESS as Address | undefined
+    environment,
+    {
+      chainId: environment.CHAIN_ID,
+      chainName: environment.CHAIN_NAME,
+      explorerUrl: environment.EXPLORER_URL,
+      nativeCurrency: homeChain?.nativeCurrency ?? { name: 'Ether', symbol: 'ETH', decimals: 18 },
+      client: chainClient,
+      fullSurface: true,
+    },
+    outboxWakeup
   );
-  await registerLaunchRoutes(app, environment.CHAIN_ID, chainClient, {
-    ...(environment.LAUNCHPAD_FACTORY_ADDRESS
-      ? { launchpadFactory: environment.LAUNCHPAD_FACTORY_ADDRESS as Address }
-      : {}),
-    ...(environment.LAUNCH_FACTORY_ADDRESS
-      ? { launchFactory: environment.LAUNCH_FACTORY_ADDRESS as Address }
-      : {}),
-    ...(environment.LAUNCH_IDENTITY_VERIFIER_ADDRESS
-      ? { identityVerifier: environment.LAUNCH_IDENTITY_VERIFIER_ADDRESS as Address }
-      : {}),
-    ...(environment.GRADUATOR_ADDRESS
-      ? { graduator: environment.GRADUATOR_ADDRESS as Address }
-      : {}),
-    ...(environment.LAUNCH_IDENTITY_SIGNER_PRIVATE_KEY
-      ? { identitySignerPrivateKey: environment.LAUNCH_IDENTITY_SIGNER_PRIVATE_KEY as Hex }
-      : {}),
-  });
-  await registerLaunchpadShareRoutes(
-    app,
-    environment.CHAIN_ID,
-    chainClient,
-    environment.LAUNCHPAD_REVENUE_VAULT_FACTORY_ADDRESS as Address | undefined
-  );
-  await registerPoolScreenerRoutes(app, environment.CHAIN_ID);
-  await registerPoolRoutes(app, environment.CHAIN_ID);
-  await registerPredictionMarketRoutes(
-    app,
-    environment.CHAIN_ID,
-    chainClient,
-    environment.PREDICTION_MARKET_FACTORY_ADDRESS as Address | undefined,
-    environment.PREDICTION_MARKET_FACTORY_DEPLOYMENT_BLOCK,
-    environment.PREDICTION_POSITION_MANAGER_ADDRESS as Address | undefined
-  );
-  await registerPoolCreationRoutes(app, environment.CHAIN_ID, chainClient);
-  await registerPositionRoutes(app, environment.CHAIN_ID);
-  await registerPositionCreateRoutes(app, environment.CHAIN_ID, chainClient);
-  await registerPositionActionRoutes(app, environment.CHAIN_ID, chainClient);
-  await registerRealtimeRoutes(app, environment.CHAIN_ID, outboxWakeup);
-  await registerSocialRoutes(app, environment.CHAIN_ID);
-  await registerTailRoutes(app, environment.CHAIN_ID);
-  await registerTailPrepareRoutes(app, environment.CHAIN_ID, chainClient);
-  await registerSystemRoutes(app, {
-    network: environment.APP_NETWORK,
-    chainId: environment.CHAIN_ID,
-    chainName: environment.CHAIN_NAME,
-    explorerUrl: environment.EXPLORER_URL,
-    protocolDeployed: Boolean(tryGetFomeoraDeployment(environment.CHAIN_ID)),
-  });
-  await registerSwapRoutes(app, environment.CHAIN_ID, chainClient);
+
+  // A second chain is served by this same process under `/<slug>/v1/*`. It is enabled only when
+  // its RPC is configured, so Robinhood-only deployments behave exactly as before.
+  if (environment.PLASMA_RPC_URL && environment.CHAIN_ID !== PLASMA_CHAIN_ID) {
+    const plasma = CHAINS.plasma;
+    const plasmaClient = createApiChainClient({
+      RPC_URL: environment.PLASMA_RPC_URL,
+      ...(environment.PLASMA_RPC_FALLBACK_URL
+        ? { RPC_FALLBACK_URL: environment.PLASMA_RPC_FALLBACK_URL }
+        : {}),
+    });
+    await app.register(
+      async scope => {
+        await registerChainRoutes(
+          scope,
+          environment,
+          {
+            chainId: plasma.chainId,
+            chainName: plasma.name,
+            explorerUrl: plasma.explorerUrl,
+            nativeCurrency: plasma.nativeCurrency,
+            client: plasmaClient,
+            fullSurface: false,
+          },
+          outboxWakeup
+        );
+      },
+      { prefix: `/${plasma.slug}` }
+    );
+  }
 
   return app;
 }

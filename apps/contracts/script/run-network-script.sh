@@ -3,6 +3,9 @@ set -euo pipefail
 
 network="${1:-}"
 operation="${2:-}"
+# Optional third argument selects the chain served by the mainnet environment. `plasma` is supported
+# for `deploy` only and reads PLASMA_RPC_URL from .env.mainnet.
+chain="${3:-}"
 if [[ "$network" != "testnet" && "$network" != "mainnet" ]]; then
   echo "usage: ./script/run-network-script.sh <testnet|mainnet> <deploy|safe|timelock|prepare-handover|verify-handover|prepare-accounting|prepare-accounting-schedule|create-initial-pool|prepare-swap-migration|prepare-swap-migration-schedule|verify-swap-migration|prepare-tail-fee-migration|prepare-tail-fee-schedule|verify-tail-fee-migration|prepare-launchpad-shares|prepare-launchpad-shares-schedule|verify-launchpad-shares|deploy-fem-buyback|prepare-fem-buyback-schedule|verify-fem-buyback|deploy-prediction-markets|verify-prediction-markets>" >&2
   exit 1
@@ -29,6 +32,16 @@ if [[ "${APP_NETWORK:-}" != "$network" ]]; then
 fi
 if [[ -z "${RPC_URL:-}" ]]; then
   echo "RPC_URL is required" >&2
+  exit 1
+fi
+if [[ "$chain" == "plasma" ]]; then
+  [[ "$network" == "mainnet" && "$operation" == "deploy" ]] || { echo "plasma supports mainnet deploy only" >&2; exit 1; }
+  [[ -n "${PLASMA_RPC_URL:-}" ]] || { echo "PLASMA_RPC_URL is required" >&2; exit 1; }
+  RPC_URL="$PLASMA_RPC_URL"
+  export CHAIN_ID=9745
+  export DEPLOYMENT_MANIFEST_NAME=plasma-mainnet
+elif [[ -n "$chain" ]]; then
+  echo "unsupported chain selector" >&2
   exit 1
 fi
 export ETH_RPC_URL="$RPC_URL"

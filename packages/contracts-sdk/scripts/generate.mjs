@@ -47,15 +47,24 @@ await writeFile(
   'utf8',
 );
 
+// `optional` manifests are skipped until the chain has been deployed, so a fresh checkout still builds.
 const expectedNetworks = [
-  { network: 'testnet', chainId: 46_630 },
-  { network: 'mainnet', chainId: 4_663 },
+  { network: 'testnet', chainId: 46_630, file: 'testnet' },
+  { network: 'mainnet', chainId: 4_663, file: 'mainnet' },
+  { network: 'mainnet', chainId: 9_745, file: 'plasma-mainnet', optional: true },
 ];
 
 const deployments = [];
 for (const expected of expectedNetworks) {
-  const manifestPath = resolve(contractsRoot, `deployments/${expected.network}.json`);
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  const manifestPath = resolve(contractsRoot, `deployments/${expected.file}.json`);
+  let manifestText;
+  try {
+    manifestText = await readFile(manifestPath, 'utf8');
+  } catch (error) {
+    if (expected.optional && error?.code === 'ENOENT') continue;
+    throw error;
+  }
+  const manifest = JSON.parse(manifestText);
   if (manifest.chainId !== expected.chainId || manifest.network !== expected.network) {
     throw new Error(`Unexpected ${expected.network} deployment manifest`);
   }
@@ -72,7 +81,7 @@ for (const expected of expectedNetworks) {
       return [key, value];
     }),
   );
-  deployments.push({ ...expected, addresses, deploymentStartBlock: manifest.deploymentStartBlock });
+  deployments.push({ chainId: expected.chainId, addresses, deploymentStartBlock: manifest.deploymentStartBlock });
 }
 
 const deploymentEntries = deployments

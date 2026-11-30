@@ -7,6 +7,7 @@ export async function registerSystemRoutes(
     chainId: number;
     chainName: string;
     explorerUrl: string;
+    nativeCurrency: { name: string; symbol: string; decimals: number };
     protocolDeployed: boolean;
   },
 ) {
@@ -17,6 +18,6 @@ export async function registerSystemRoutes(
     chainName: environment.chainName,
     explorerUrl: environment.explorerUrl,
     protocolDeployed: environment.protocolDeployed,
-    nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+    nativeCurrency: environment.nativeCurrency,
   }));
 }

@@ -1,5 +1,7 @@
 import type { ZodType } from 'zod';
 
+import { chainApiPath, readBrowserChain } from '@/lib/chain';
+
 export class BrowserApiError extends Error {
   constructor(readonly status: number, readonly code: string) {
     super(code);
@@ -24,7 +26,7 @@ export async function browserApiRequest<T>(
   const method = options.method ?? 'GET';
   const mutation = method !== 'GET';
   const initData = mutation ? telegramInitData() : null;
-  const response = await fetch(`/api${path}`, {
+  const response = await fetch(`/api${chainApiPath(path, readBrowserChain())}`, {
     method,
     credentials: 'same-origin',
     headers: {

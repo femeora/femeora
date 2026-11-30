@@ -22,6 +22,10 @@ import {
 } from '@fomeora/types';
 import type { ZodType } from 'zod';
 
+import { chainApiPath } from '@/lib/chain';
+
+import { currentServerChain } from './chain-context';
+
 const REQUEST_TIMEOUT_MS = 8_000;
 const SECONDARY_REQUEST_TIMEOUT_MS = 8_000;
 const TRANSIENT_STATUSES = new Set([429, 500, 502, 503, 504]);
@@ -45,7 +49,7 @@ async function request<T>(
   const { API_BASE_URL } = loadWebEnvironment();
   for (let attempt = 0; ; attempt += 1) {
     try {
-      const response = await fetch(new URL(path, API_BASE_URL), {
+      const response = await fetch(new URL(chainApiPath(path, currentServerChain()), API_BASE_URL), {
         cache: 'no-store',
         headers: { accept: 'application/json' },
         signal: AbortSignal.timeout(timeoutMs),
