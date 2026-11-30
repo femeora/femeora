@@ -19,6 +19,7 @@ export {
   Flame,
   Heart,
   LayoutList,
+  LineChart,
   LogOut,
   MessageCircle,
   MessageSquareQuote,

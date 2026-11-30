@@ -9,12 +9,15 @@ import {
 } from '@fomeora/types';
 import { useEffect, useMemo, useState } from 'react';
 
+import { CandlestickChart, LineChart } from '@/components/ui/icons';
 import { browserApiRequest } from '@/lib/api/client';
 
 type Interval = '5m' | '15m' | '1h' | '4h';
+type ChartMode = 'candles' | 'line';
 
 export function PredictionMarketDataPanel({ market }: { market: ApiPredictionMarket }) {
   const [interval, setInterval] = useState<Interval>('1h');
+  const [chartMode, setChartMode] = useState<ChartMode>('candles');
   const [candles, setCandles] = useState<ApiPredictionCandle[]>([]);
   const [depth, setDepth] = useState<ApiPredictionDepthLevel[]>([]);
   const [loading, setLoading] = useState(true);
@@ -53,7 +56,7 @@ export function PredictionMarketDataPanel({ market }: { market: ApiPredictionMar
   }, [interval, market.id]);
 
   const chart = useMemo(() => {
-    if (!candles.length) return { all: '', confirmed: '', markers: [] as { x: number; y: number; label: string }[] };
+    if (!candles.length) return { all: '', confirmed: '', coordinates: [] };
     const coordinates = candles.map((candle, index) => ({
       x: candles.length === 1 ? 50 : (index / (candles.length - 1)) * 100,
       y: 100 - candle.close,
@@ -64,12 +67,7 @@ export function PredictionMarketDataPanel({ market }: { market: ApiPredictionMar
     const confirmed = firstTrade < 0
       ? ''
       : coordinates.slice(Math.max(0, firstTrade - 1)).map(point => `${point.x},${point.y}`).join(' ');
-    const markers = coordinates.filter(point => point.candle.trades > 0).map(point => ({
-      x: point.x,
-      y: point.y,
-      label: `${new Date(point.candle.time).toLocaleString()} · ${point.candle.close.toFixed(2)}% · ${point.candle.trades} trade${point.candle.trades === 1 ? '' : 's'} · ${point.candle.volume} USDG`,
-    }));
-    return { all, confirmed, markers };
+    return { all, confirmed, coordinates };
   }, [candles]);
   const latest = candles.at(-1)?.close ?? market.probabilityBps / 100;
   const maximumDepth = Math.max(1, ...depth.map(level => Number(level.yes) + Number(level.collateral)));
@@ -79,16 +77,38 @@ export function PredictionMarketDataPanel({ market }: { market: ApiPredictionMar
       <div className="glass p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
           <div><h2 className="font-medium">Probability chart</h2><p className="mt-1 t-label text-muted">YES · {latest.toFixed(2)}%</p></div>
-          <div className="flex border border-line">
-            {(['5m', '15m', '1h', '4h'] as const).map(value => <button key={value} type="button" className={`min-h-9 px-3 t-label ${interval === value ? 'bg-signal text-ink' : 'text-muted'}`} onClick={() => setInterval(value)}>{value.toUpperCase()}</button>)}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex border border-line" aria-label="Chart style">
+              <button type="button" aria-pressed={chartMode === 'candles'} className={`inline-flex min-h-9 items-center gap-2 px-3 t-label ${chartMode === 'candles' ? 'bg-white text-black' : 'text-muted'}`} onClick={() => setChartMode('candles')}><CandlestickChart aria-hidden="true" className="size-4" />Candles</button>
+              <button type="button" aria-pressed={chartMode === 'line'} className={`inline-flex min-h-9 items-center gap-2 border-l border-line px-3 t-label ${chartMode === 'line' ? 'bg-white text-black' : 'text-muted'}`} onClick={() => setChartMode('line')}><LineChart aria-hidden="true" className="size-4" />Line</button>
+            </div>
+            <div className="flex border border-line">
+              {(['5m', '15m', '1h', '4h'] as const).map(value => <button key={value} type="button" className={`min-h-9 px-3 t-label ${interval === value ? 'bg-signal text-ink' : 'text-muted'}`} onClick={() => setInterval(value)}>{value.toUpperCase()}</button>)}
+            </div>
           </div>
         </div>
         <div className="relative mt-4 h-64 overflow-hidden border border-line bg-panel-2/30">
           {[0, 25, 50, 75, 100].map(value => <div key={value} className="absolute inset-x-0 border-t border-line/60" style={{ top: `${100 - value}%` }}><span className="absolute right-2 -translate-y-full bg-panel px-1 text-[10px] text-muted">{value}%</span></div>)}
-          {chart.all ? <svg aria-label="YES probability history" className="absolute inset-0 size-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 100 100">
-            <polyline fill="none" points={chart.all} stroke="currentColor" strokeDasharray="3 3" strokeWidth="1" vectorEffect="non-scaling-stroke" className="text-muted/60" />
-            {chart.confirmed ? <polyline fill="none" points={chart.confirmed} stroke="currentColor" strokeWidth="1.4" vectorEffect="non-scaling-stroke" className="text-signal" /> : null}
-            {chart.markers.map(marker => <circle key={`${marker.x}-${marker.label}`} cx={marker.x} cy={marker.y} r="1.5" vectorEffect="non-scaling-stroke" className="fill-signal stroke-panel" strokeWidth="1"><title>{marker.label}</title></circle>)}
+          {chart.all ? <svg aria-label={`YES probability ${chartMode} chart`} className="absolute inset-0 size-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 100 100">
+            {chartMode === 'line' ? <>
+              <polyline fill="none" points={chart.all} stroke="currentColor" strokeDasharray="3 3" strokeWidth="1" vectorEffect="non-scaling-stroke" className="text-muted/60" />
+              {chart.confirmed ? <polyline fill="none" points={chart.confirmed} stroke="currentColor" strokeWidth="1.4" vectorEffect="non-scaling-stroke" className="text-signal" /> : null}
+              {chart.coordinates.filter(point => point.candle.trades > 0).map(point => <circle key={`${point.x}-${point.candle.time}`} cx={point.x} cy={point.y} r="1.5" vectorEffect="non-scaling-stroke" className="fill-signal stroke-panel" strokeWidth="1"><title>{`${new Date(point.candle.time).toLocaleString()} · ${point.candle.close.toFixed(2)}% · ${point.candle.trades} trade${point.candle.trades === 1 ? '' : 's'} · ${point.candle.volume} USDG`}</title></circle>)}
+            </> : chart.coordinates.map((point, index) => {
+              const candle = point.candle;
+              const x = point.x;
+              const width = Math.min(2.5, 72 / chart.coordinates.length);
+              const bodyTop = 100 - Math.max(candle.open, candle.close);
+              const bodyBottom = 100 - Math.min(candle.open, candle.close);
+              const bodyHeight = Math.max(0.65, bodyBottom - bodyTop);
+              const rising = candle.close >= candle.open;
+              const color = candle.synthetic ? 'text-muted/50' : rising ? 'text-signal' : 'text-down';
+              const label = `${new Date(candle.time).toLocaleString()} · O ${candle.open.toFixed(2)}% · H ${candle.high.toFixed(2)}% · L ${candle.low.toFixed(2)}% · C ${candle.close.toFixed(2)}% · ${candle.trades} trade${candle.trades === 1 ? '' : 's'} · ${candle.volume} USDG${candle.synthetic ? ' · carried price' : ' · on-chain'}`;
+              return <g key={`${candle.time}-${index}`} className={color}>
+                <line x1={x} x2={x} y1={100 - candle.high} y2={100 - candle.low} stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+                <rect x={x - width / 2} y={bodyTop} width={width} height={bodyHeight} fill={rising ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke"><title>{label}</title></rect>
+              </g>;
+            })}
           </svg> : null}
           {!loading && !chart.all ? <div className="absolute inset-0 grid place-items-center px-6 text-center text-sm text-muted">Probability history will appear when market data is available.</div> : null}
           {loading ? <div className="absolute inset-0 grid place-items-center text-sm text-muted">Loading on-chain trades…</div> : null}
