@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-/** Telegram usernames are 5-32 chars of letters, digits and underscores. */
+/** Telegram usernames are 5-32 characters: letters, digits and underscores, starting with a letter. */
 const TELEGRAM_USERNAME = /^[A-Za-z][A-Za-z0-9_]{4,31}$/;
 
 /**
