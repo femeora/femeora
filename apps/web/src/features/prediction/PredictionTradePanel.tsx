@@ -92,8 +92,9 @@ export function PredictionTradePanel({ market, embedded = false, initialSide = '
           <button
             key={value}
             type="button"
+            aria-pressed={side === value}
             onClick={() => { setSide(value); setPrepared(null); setError(null); setStatus(null); }}
-            className={`min-h-11 bg-panel px-3 text-sm ${side === value ? 'text-signal' : 'text-muted'}`}
+            className={`min-h-11 px-3 text-sm transition-colors ${side === value ? 'bg-signal text-ink' : 'bg-panel text-muted hover:text-fg'}`}
           >
             {value === 'buyYes' ? 'Buy YES' : value === 'buyNo' ? 'Buy NO' : value === 'sellYes' ? 'Sell YES' : 'Sell NO'}
           </button>
