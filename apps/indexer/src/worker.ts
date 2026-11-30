@@ -12,6 +12,7 @@ import { rollupLaunchpadReputation } from './reputation-rollup.js';
 import { rollupUserStats } from './stats-rollup.js';
 import { refreshSelfTailFundingFlags } from './self-tail-detection.js';
 import { refreshPoolReserveSnapshots, refreshPositionValues } from './value-refresh.js';
+import { indexPredictionTails } from './prediction-position-events.js';
 
 const MAX_RETRY_DELAY_MS = 60_000;
 
@@ -85,6 +86,7 @@ export async function runIndexerCycle(
       throw new Error(code === 'INDEXER_CYCLE_FAILED' ? 'INDEXER_BACKFILL_FAILED' : code);
     }
   );
+  await indexPredictionTails({ client, chainId: chain.chainId, ...(environment.PREDICTION_POSITION_MANAGER_ADDRESS ? { manager: environment.PREDICTION_POSITION_MANAGER_ADDRESS } : {}), ...(environment.PREDICTION_POSITION_MANAGER_DEPLOYMENT_BLOCK !== undefined ? { fromBlock: environment.PREDICTION_POSITION_MANAGER_DEPLOYMENT_BLOCK } : {}), toBlock: chain.safeBlock }).catch(() => 0);
   await refreshAssetTotalSupplies(client, chain.chainId).catch(() => 0);
   await reconcilePositionAccounting(chain.chainId).catch(error => {
     const code = safeIndexerErrorCode(error);

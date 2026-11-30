@@ -180,6 +180,8 @@ const indexerSchema = commonSchema
     GRADUATOR_ADDRESS: optionalAddress,
     LAUNCHPAD_REVENUE_VAULT_FACTORY_ADDRESS: optionalAddress,
     FEM_BUYBACK_BURNER_ADDRESS: optionalAddress,
+    PREDICTION_POSITION_MANAGER_ADDRESS: optionalAddress,
+    PREDICTION_POSITION_MANAGER_DEPLOYMENT_BLOCK: z.preprocess(emptyToUndefined, z.coerce.number().int().nonnegative().optional()),
   })
   .superRefine((value, context) => {
     validateCommon(value, context);

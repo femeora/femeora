@@ -707,6 +707,8 @@ model User {
   launchpadLikes     LaunchpadLike[]
   launchpadReposts   LaunchpadRepost[]
   launchpadReplies   LaunchpadReply[]
+  predictionCallouts PredictionCallout[]
+  predictionTails    PredictionTail[]
 
   @@index([xProfileRefreshedAt])
   @@map("users")
@@ -769,6 +771,47 @@ model Callout {
   @@index([chainId, launchId])
   @@index([createdAt])
   @@map("callouts")
+}
+
+model PredictionCallout {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  chainId         Int       @map("chain_id")
+  marketId        BigInt    @map("market_id")
+  positionId      BigInt    @map("position_id")
+  pool            String    @db.VarChar(42)
+  caption         String?   @db.VarChar(280)
+  lowerBin        Int       @map("lower_bin")
+  upperBin        Int       @map("upper_bin")
+  side            String    @db.VarChar(16)
+  showSize        Boolean   @default(true) @map("show_size")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  deletedAt       DateTime? @map("deleted_at")
+
+  user  User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tails PredictionTail[]
+
+  @@unique([chainId, positionId])
+  @@index([marketId, createdAt])
+  @@index([createdAt])
+  @@map("prediction_callouts")
+}
+
+model PredictionTail {
+  chainId         Int      @map("chain_id")
+  positionId      BigInt   @map("position_id")
+  calloutId       String   @map("callout_id") @db.Uuid
+  tailerUserId    String?  @map("tailer_user_id") @db.Uuid
+  tailerWallet    String   @map("tailer_wallet") @db.VarChar(42)
+  sourcePositionId BigInt  @map("source_position_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  callout PredictionCallout @relation(fields: [calloutId], references: [id], onDelete: Cascade)
+  tailer  User?             @relation(fields: [tailerUserId], references: [id], onDelete: SetNull)
+
+  @@id([chainId, positionId])
+  @@index([calloutId])
+  @@map("prediction_tails")
 }
 
 model Session {

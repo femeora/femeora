@@ -1,8 +1,12 @@
 import type { FastifyInstance } from 'fastify';
+import type { FastifyReply } from 'fastify';
+import { prisma } from '@fomeora/database';
 import { encodeFunctionData, erc20Abi, formatUnits, getAddress, parseAbi, parseAbiItem, parseUnits, toHex, type Address, type Hex } from 'viem';
 import { z } from 'zod';
 
 import type { ApiChainClient } from '../core/chain-client.js';
+import { resolveSession, SESSION_COOKIE_NAME } from '../core/auth/session.js';
+import { validateCalloutCaption } from '../core/security/anti-phishing.js';
 
 const address = z.string().regex(/^0x[a-fA-F0-9]{40}$/).transform(value => getAddress(value));
 const bytes32 = z.string().regex(/^0x[a-fA-F0-9]{64}$/) as z.ZodType<Hex>;
@@ -32,6 +36,8 @@ const predictionPositionManagerAbi = parseAbi([
   'function createPosition((address pool,(uint16 binId,uint256 outcomeAmount,uint256 collateralAmount,uint256 minimumShares)[] additions,uint16 expectedActiveBin,address recipient,address referrer,uint256 sourcePositionId,uint256 deadline) params) returns (uint256 id)',
   'function closePosition(uint256 id,uint256 minimumOutcome,uint256 minimumCollateral,address recipient,uint256 deadline) returns (uint256 outcome,uint256 collateral)',
   'function closeAndRedeemPosition(uint256 id,uint256 minimumOutcome,uint256 minimumCollateral,address recipient,uint256 deadline) returns (uint256 outcome,uint256 collateral,uint256 redeemed)',
+  'function ownerOf(uint256 id) view returns (address)',
+  'function positions(uint256 id) view returns (address pool,uint16 lowerBin,uint16 upperBin,address referrer,uint256 sourcePositionId,bool open)',
 ]);
 const predictionPositionCreated = parseAbiItem('event PredictionPositionCreated(uint256 indexed positionId,address indexed owner,address indexed pool,uint16 lowerBin,uint16 upperBin,address referrer,uint256 sourcePositionId)');
 const predictionPositionClosed = parseAbiItem('event PredictionPositionClosed(uint256 indexed positionId,uint256 outcomeAmount,uint256 collateralAmount)');
@@ -115,6 +121,14 @@ const outcomeRequest = z.object({
   action: z.enum(['split', 'merge']),
   amount: z.string().regex(/^\d+(?:\.\d+)?$/),
 });
+const predictionCalloutRequest = z.object({ positionId: z.string().regex(/^\d+$/), caption: z.string().trim().max(280).optional(), showSize: z.boolean().default(true) });
+const predictionTailRequest = z.object({ walletAddress: address, outcomeAmount: z.string().regex(/^\d+(?:\.\d+)?$/), collateralAmount: z.string().regex(/^\d+(?:\.\d+)?$/) });
+
+async function requirePredictionSession(request: { cookies: Record<string, string | undefined> }, reply: FastifyReply) {
+  const session = await resolveSession(request.cookies[SESSION_COOKIE_NAME]);
+  if (!session) await reply.status(401).send({ error: 'AUTHENTICATION_REQUIRED' });
+  return session;
+}
 
 const iso = (seconds: bigint) => new Date(Number(seconds) * 1_000).toISOString();
 
@@ -325,6 +339,55 @@ export async function registerPredictionMarketRoutes(
       createdAt: new Date((blocks.get(log.blockNumber!.toString()) ?? 0) * 1_000).toISOString(),
       transactionHash: log.transactionHash,
     })) };
+  });
+
+  app.get('/v1/prediction-callouts', async () => {
+    const rows = await prisma.predictionCallout.findMany({ where: { deletedAt: null }, orderBy: { createdAt: 'desc' }, take: 50, include: { user: { select: { id: true, handle: true, name: true, avatarUrl: true } }, _count: { select: { tails: true } } } });
+    const questions = factory ? await questionMap(client, factory, BigInt(deploymentBlock)) : new Map<string, string>();
+    return { data: rows.map(row => ({ id: row.id, marketId: row.marketId.toString(), question: questions.get(row.marketId.toString()) ?? `Market #${row.marketId}`, positionId: row.positionId.toString(), pool: row.pool, caption: row.caption, lowerBin: row.lowerBin, upperBin: row.upperBin, side: row.side, createdAt: row.createdAt.toISOString(), caller: row.user, tails: row._count.tails })) };
+  });
+
+  app.post('/v1/markets/:id/prediction-callouts', async (request, reply) => {
+    if (!factory || !positionManager) return reply.status(503).send({ error: 'PREDICTION_POSITIONS_NOT_DEPLOYED' });
+    const session = await requirePredictionSession(request, reply); if (!session) return;
+    const params = z.object({ id: z.coerce.bigint().positive() }).safeParse(request.params);
+    const body = predictionCalloutRequest.safeParse(request.body);
+    if (!params.success || !body.success || (body.data.caption && !validateCalloutCaption(body.data.caption).isValid)) return reply.status(400).send({ error: 'INVALID_PREDICTION_CALLOUT' });
+    const positionId = BigInt(body.data.positionId);
+    const [owner, position, market] = await Promise.all([
+      client.readContract({ address: positionManager, abi: predictionPositionManagerAbi, functionName: 'ownerOf', args: [positionId] }),
+      client.readContract({ address: positionManager, abi: predictionPositionManagerAbi, functionName: 'positions', args: [positionId] }),
+      client.readContract({ address: factory, abi: factoryAbi, functionName: 'market', args: [params.data.id] }),
+    ]);
+    if (!session.user.wallets.some(wallet => wallet.address === owner.toLowerCase())) return reply.status(403).send({ error: 'POSITION_OWNERSHIP_REQUIRED' });
+    if (!position[5] || position[0].toLowerCase() !== market.pool.toLowerCase()) return reply.status(409).send({ error: 'SOURCE_POSITION_NOT_OPEN' });
+    const side = position[2] < market.initialActiveBin ? 'NO' : position[1] > market.initialActiveBin ? 'YES' : 'TWO_SIDED';
+    const created = await prisma.predictionCallout.create({ data: { userId: session.userId, chainId, marketId: params.data.id, positionId, pool: market.pool.toLowerCase(), caption: body.data.caption || null, lowerBin: position[1], upperBin: position[2], side, showSize: body.data.showSize } });
+    return reply.status(201).send({ id: created.id });
+  });
+
+  app.post('/v1/prediction-callouts/:id/tail/prepare', async (request, reply) => {
+    if (!factory || !positionManager) return reply.status(503).send({ error: 'PREDICTION_POSITIONS_NOT_DEPLOYED' });
+    const params = z.object({ id: z.string().uuid() }).safeParse(request.params); const body = predictionTailRequest.safeParse(request.body);
+    if (!params.success || !body.success) return reply.status(400).send({ error: 'INVALID_PREDICTION_TAIL' });
+    const source = await prisma.predictionCallout.findFirst({ where: { id: params.data.id, deletedAt: null } });
+    if (!source) return reply.status(404).send({ error: 'PREDICTION_CALLOUT_NOT_FOUND' });
+    const [market, referrer, position] = await Promise.all([
+      client.readContract({ address: factory, abi: factoryAbi, functionName: 'market', args: [source.marketId] }),
+      client.readContract({ address: positionManager, abi: predictionPositionManagerAbi, functionName: 'ownerOf', args: [source.positionId] }),
+      client.readContract({ address: positionManager, abi: predictionPositionManagerAbi, functionName: 'positions', args: [source.positionId] }),
+    ]);
+    if (!position[5]) return reply.status(409).send({ error: 'SOURCE_POSITION_NOT_OPEN' });
+    if (referrer.toLowerCase() === body.data.walletAddress.toLowerCase()) return reply.status(409).send({ error: 'SELF_TAIL_NOT_ALLOWED' });
+    const decimals = await client.readContract({ address: factory, abi: factoryAbi, functionName: 'collateralDecimals' });
+    const totalOutcome = parseUnits(body.data.outcomeAmount, Number(decimals)); const totalCollateral = parseUnits(body.data.collateralAmount, Number(decimals));
+    const outcomeBins = Math.max(0, source.upperBin - Math.max(source.lowerBin, Number(market.initialActiveBin)) + 1);
+    const collateralBins = Math.max(0, Math.min(source.upperBin, Number(market.initialActiveBin)) - source.lowerBin + 1);
+    let oi=0, ci=0; const additions=Array.from({length:source.upperBin-source.lowerBin+1},(_,offset)=>{const binId=source.lowerBin+offset; return {binId,outcomeAmount:binId>=market.initialActiveBin&&outcomeBins?allocateExact(totalOutcome,outcomeBins,oi++):0n,collateralAmount:binId<=market.initialActiveBin&&collateralBins?allocateExact(totalCollateral,collateralBins,ci++):0n,minimumShares:0n};}).filter(item=>item.outcomeAmount!==0n||item.collateralAmount!==0n);
+    if (!additions.length) return reply.status(400).send({ error: 'INVALID_PREDICTION_TAIL_AMOUNTS' });
+    const approvals=[]; for (const [token,needed] of [[market.yesToken,totalOutcome],[await client.readContract({address:factory,abi:factoryAbi,functionName:'collateral'}),totalCollateral]] as const) { if(needed===0n)continue; const allowance=await client.readContract({address:token,abi:erc20Abi,functionName:'allowance',args:[body.data.walletAddress,positionManager]}); if(allowance<needed) approvals.push({chainId,to:token,data:encodeFunctionData({abi:erc20Abi,functionName:'approve',args:[positionManager,needed]}),value:'0x0' as const}); }
+    const deadline=BigInt(Math.floor(Date.now()/1000)+300); const data=encodeFunctionData({abi:predictionPositionManagerAbi,functionName:'createPosition',args:[{pool:market.pool,additions,expectedActiveBin:market.initialActiveBin,recipient:body.data.walletAddress,referrer,sourcePositionId:source.positionId,deadline}]});
+    return { action:'addLiquidity', approvals, transaction:{chainId,to:positionManager,data,value:'0x0'}, expiresAt:new Date(Number(deadline)*1000).toISOString() };
   });
 
   app.get('/v1/markets/:id/candles', async (request, reply) => {

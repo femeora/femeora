@@ -57,6 +57,23 @@ export const ApiPredictionPositionSchema = z.object({
 export const ApiPredictionPositionListSchema = z.object({ data: z.array(ApiPredictionPositionSchema) });
 export type ApiPredictionPosition = z.infer<typeof ApiPredictionPositionSchema>;
 
+export const ApiPredictionCalloutSchema = z.object({
+  id: z.string().uuid(),
+  marketId: z.string().regex(/^\d+$/),
+  question: z.string(),
+  positionId: z.string().regex(/^\d+$/),
+  pool: AddressSchema,
+  caption: z.string().nullable(),
+  lowerBin: z.number().int().positive(),
+  upperBin: z.number().int().positive(),
+  side: z.enum(['YES', 'NO', 'TWO_SIDED']),
+  createdAt: z.string().datetime(),
+  caller: z.object({ id: z.string().uuid(), handle: z.string(), name: z.string().nullable(), avatarUrl: z.string().nullable() }),
+  tails: z.number().int().nonnegative(),
+});
+export const ApiPredictionCalloutListSchema = z.object({ data: z.array(ApiPredictionCalloutSchema) });
+export type ApiPredictionCallout = z.infer<typeof ApiPredictionCalloutSchema>;
+
 export const ApiPredictionCandleSchema = z.object({
   time: z.string().datetime(),
   open: z.number().min(0).max(100),
