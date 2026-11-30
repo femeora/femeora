@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { ButtonLink } from '@/components/ui/ButtonLink';
+import { ArrowRight } from '@/components/ui/icons';
 import { getPredictionMarkets } from '@/lib/api/server';
 
 export const dynamic = 'force-dynamic';
@@ -44,7 +45,7 @@ export default async function MarketsPage() {
                     <p className="t-label text-muted">YES probability</p>
                     <p className="mt-1 text-2xl font-medium">{(market.probabilityBps / 100).toFixed(0)}%</p>
                   </div>
-                  <span className="t-label text-fg">Open market →</span>
+                  <span className="t-label inline-flex items-center gap-2 text-fg">Open market <ArrowRight aria-hidden="true" className="size-4" /></span>
                 </div>
               </Link>
             </li>

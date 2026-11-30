@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { keccak256, stringToHex } from 'viem';
 
 import { friendlyErrorMessage } from '@/components/feedback/friendlyError';
+import { useToast } from '@/components/feedback/toast';
 import { Button } from '@/components/ui/Button';
 import { sendPreparedTransaction, waitForWalletReceipt } from '@/features/wallet/adapter';
 import { useWallet } from '@/features/wallet/store';
@@ -15,6 +16,7 @@ type Action = 'redeem' | 'propose' | 'revise' | 'dispute' | 'finalize' | 'fallba
 
 export function PredictionResolutionPanel({ market }: { market: ApiPredictionMarket }) {
   const wallet = useWallet();
+  const showResult = useToast(state => state.show);
   const router = useRouter();
   const [outcome, setOutcome] = useState<'yes' | 'no' | 'invalid'>('yes');
   const [evidence, setEvidence] = useState('');
@@ -47,7 +49,10 @@ export function PredictionResolutionPanel({ market }: { market: ApiPredictionMar
         prepared = await prepare();
         if (prepared.governance?.stage === 'waiting') {
           setGovernanceStatus(`${prepared.governance.approvals} of ${prepared.governance.threshold} Safe approvals recorded. Share this exact outcome and evidence with another Safe owner.`);
-          setMessage(`Safe approval confirmed · ${hash.slice(0, 10)}…`);
+          showResult('Your Safe approval is confirmed. Another Safe owner must approve the same outcome and evidence.', {
+            title: 'Safe approval confirmed', tone: 'success', transactionHash: hash,
+            ...(wallet.config ? { explorerUrl: wallet.config.explorerUrl } : {}),
+          });
           return;
         }
         if (prepared.governance?.stage === 'execute') {
@@ -56,7 +61,11 @@ export function PredictionResolutionPanel({ market }: { market: ApiPredictionMar
           if (receipt.status !== 'success') throw new Error('PREDICTION_RESOLUTION_ACTION_FAILED');
         }
       }
-      setMessage(`Confirmed · ${hash.slice(0, 10)}…`);
+      showResult('The prediction market action is confirmed on Robinhood Chain.', {
+        title: action === 'redeem' ? 'Redemption confirmed' : 'Resolution action confirmed',
+        tone: 'success', transactionHash: hash,
+        ...(wallet.config ? { explorerUrl: wallet.config.explorerUrl } : {}),
+      });
       router.refresh();
     } catch (cause) {
       setMessage(friendlyErrorMessage(cause instanceof Error ? cause.message : 'PREDICTION_RESOLUTION_ACTION_FAILED'));

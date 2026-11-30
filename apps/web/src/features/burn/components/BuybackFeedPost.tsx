@@ -2,6 +2,8 @@ import type { ApiFemBurn } from '@fomeora/types';
 import Link from 'next/link';
 import { formatUnits } from 'viem';
 
+import { ArrowRight } from '@/components/ui/icons';
+
 type Execution = ApiFemBurn['executions'][number];
 
 const display = (raw: string, decimals: number) =>
@@ -41,8 +43,8 @@ export function BuybackFeedPost({ execution }: { execution: Execution }) {
           </a>
         </div>
       </div>
-      <Link href="/burn" className="t-label mt-3 inline-block text-signal hover:underline">
-        Open burn ledger →
+      <Link href="/burn" className="t-label mt-3 inline-flex items-center gap-2 text-signal hover:underline">
+        Open burn ledger <ArrowRight aria-hidden="true" className="size-4" />
       </Link>
     </article>
   );

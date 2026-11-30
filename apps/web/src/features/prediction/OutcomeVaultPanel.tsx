@@ -5,14 +5,16 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import { friendlyErrorMessage } from '@/components/feedback/friendlyError';
+import { useToast } from '@/components/feedback/toast';
 import { Button } from '@/components/ui/Button';
 import { sendPreparedTransaction, waitForWalletReceipt } from '@/features/wallet/adapter';
 import { useWallet } from '@/features/wallet/store';
 import { browserApiRequest } from '@/lib/api/client';
 import { useApiResource } from '@/lib/api/useApiResource';
 
-export function OutcomeVaultPanel({ market }: { market: ApiPredictionMarket }) {
+export function OutcomeVaultPanel({ market, embedded = false }: { market: ApiPredictionMarket; embedded?: boolean }) {
   const wallet = useWallet();
+  const showResult = useToast(state => state.show);
   const router = useRouter();
   const account = useApiResource(wallet.account ? `/v1/markets/${market.id}/accounts/${wallet.account}` : null, ApiPredictionAccountSchema);
   const [action, setAction] = useState<'split' | 'merge'>('split');
@@ -37,7 +39,11 @@ export function OutcomeVaultPanel({ market }: { market: ApiPredictionMarket }) {
       const hash = await sendPreparedTransaction(prepared.transaction, wallet.account);
       const receipt = await waitForWalletReceipt(hash);
       if (receipt.status !== 'success') throw new Error('OUTCOME_ACTION_FAILED');
-      setMessage(`Confirmed · ${hash.slice(0, 10)}…`);
+      showResult(action === 'split' ? 'USDG was split into a complete YES and NO set.' : 'The complete set was merged back into USDG.', {
+        title: action === 'split' ? 'Outcome set created' : 'Outcome set merged',
+        tone: 'success', transactionHash: hash,
+        ...(wallet.config ? { explorerUrl: wallet.config.explorerUrl } : {}),
+      });
       setAmount('');
       await account.mutate();
       router.refresh();
@@ -49,7 +55,7 @@ export function OutcomeVaultPanel({ market }: { market: ApiPredictionMarket }) {
   };
 
   return (
-    <div className="glass p-5">
+    <div className={embedded ? 'p-5' : 'glass p-5'}>
       <div className="flex items-center justify-between gap-4 border-b border-line pb-3">
         <div><h2 className="font-medium">Complete sets</h2><p className="mt-1 text-xs text-muted">1 USDG always creates 1 YES + 1 NO.</p></div>
         <div className="flex gap-3 text-sm"><button type="button" className={action === 'split' ? 'text-signal' : 'text-muted'} onClick={() => setAction('split')}>Split</button><button type="button" className={action === 'merge' ? 'text-signal' : 'text-muted'} onClick={() => setAction('merge')}>Merge</button></div>

@@ -6,13 +6,15 @@ import { useState } from 'react';
 import { useSWRConfig } from 'swr';
 
 import { friendlyErrorMessage } from '@/components/feedback/friendlyError';
+import { useToast } from '@/components/feedback/toast';
 import { Button } from '@/components/ui/Button';
 import { sendPreparedTransaction, waitForWalletReceipt } from '@/features/wallet/adapter';
 import { useWallet } from '@/features/wallet/store';
 import { browserApiRequest } from '@/lib/api/client';
 
-export function PredictionLiquidityPanel({ market }: { market: ApiPredictionMarket }) {
+export function PredictionLiquidityPanel({ market, embedded = false }: { market: ApiPredictionMarket; embedded?: boolean }) {
   const wallet = useWallet();
+  const showResult = useToast(state => state.show);
   const router = useRouter();
   const { mutate } = useSWRConfig();
   const [action, setAction] = useState<'add' | 'remove'>('add');
@@ -42,7 +44,11 @@ export function PredictionLiquidityPanel({ market }: { market: ApiPredictionMark
       const hash = await sendPreparedTransaction(prepared.transaction, wallet.account);
       const receipt = await waitForWalletReceipt(hash);
       if (receipt.status !== 'success') throw new Error('PREDICTION_LIQUIDITY_ACTION_FAILED');
-      setMessage(`Confirmed · ${hash.slice(0, 10)}…`);
+      showResult(action === 'add' ? 'Your DLMM prediction position is confirmed.' : 'Your prediction liquidity was removed.', {
+        title: action === 'add' ? 'Position opened' : 'Position closed',
+        tone: 'success', transactionHash: hash,
+        ...(wallet.config ? { explorerUrl: wallet.config.explorerUrl } : {}),
+      });
       await mutate(['fomeora-api', `/v1/markets/${market.id}/accounts/${wallet.account}`]);
       router.refresh();
     } catch (cause) {
@@ -53,7 +59,7 @@ export function PredictionLiquidityPanel({ market }: { market: ApiPredictionMark
   };
 
   return (
-    <div className="glass p-5">
+    <div className={embedded ? 'p-5' : 'glass p-5'}>
       <div className="flex items-center justify-between gap-4 border-b border-line pb-3">
         <h2 className="font-medium">Provide liquidity</h2>
         <div className="flex gap-3 text-sm"><button type="button" className={action === 'add' ? 'text-signal' : 'text-muted'} onClick={() => setAction('add')}>Add</button><button type="button" className={action === 'remove' ? 'text-signal' : 'text-muted'} onClick={() => setAction('remove')}>Remove</button></div>

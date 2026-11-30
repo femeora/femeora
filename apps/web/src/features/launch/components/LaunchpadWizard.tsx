@@ -532,10 +532,10 @@ export function LaunchpadWizard() {
             value={`${form.lpCreatorShare} / ${form.lpLaunchpadShare} / ${form.lpProtocolShare}`}
           />
           <Row label="Admins" value={String(parseAdmins(form.admins).length)} />
-          <Row label="Graduation" value={`${form.graduationThreshold || '—'} quote → DAMM`} />
+          <Row label="Graduation" value={`${form.graduationThreshold || '—'} quote to DAMM`} />
           <Row
             label="DAMM fee"
-            value={`${form.startFee}% → ${form.endFee}% / ${form.feeDurationMinutes}m`}
+            value={`${form.startFee}% to ${form.endFee}% / ${form.feeDurationMinutes}m`}
           />
           <Row
             label="Protection"

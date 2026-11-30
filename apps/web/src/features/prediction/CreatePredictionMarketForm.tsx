@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { keccak256, parseUnits, stringToHex } from 'viem';
 
 import { friendlyErrorMessage } from '@/components/feedback/friendlyError';
+import { useToast } from '@/components/feedback/toast';
 import { Button } from '@/components/ui/Button';
 import { sendPreparedTransaction, waitForWalletReceipt } from '@/features/wallet/adapter';
 import { useWallet } from '@/features/wallet/store';
@@ -36,6 +37,7 @@ const marketSymbolFromQuestion = (question: string) =>
 
 export function CreatePredictionMarketForm() {
   const wallet = useWallet();
+  const showResult = useToast(state => state.show);
   const router = useRouter();
   const tomorrow = new Date(Date.now() + 24 * 60 * 60_000);
   const nextWeek = new Date(Date.now() + 8 * 24 * 60 * 60_000);
@@ -96,6 +98,12 @@ export function CreatePredictionMarketForm() {
       const hash = await sendPreparedTransaction(prepared.transaction, wallet.account);
       const receipt = await waitForWalletReceipt(hash);
       if (receipt.status !== 'success') throw new Error('MARKET_CREATION_FAILED');
+      showResult('Your prediction market is confirmed on Robinhood Chain.', {
+        title: 'Market created',
+        tone: 'success',
+        transactionHash: hash,
+        ...(wallet.config ? { explorerUrl: wallet.config.explorerUrl } : {}),
+      });
       router.push('/markets');
       router.refresh();
     } catch (cause) {
