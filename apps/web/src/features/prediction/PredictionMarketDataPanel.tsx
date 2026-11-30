@@ -55,8 +55,12 @@ export function PredictionMarketDataPanel({ market }: { market: ApiPredictionMar
   const points = useMemo(() => {
     const values = candles.map(candle => candle.close);
     if (!values.length) return '';
+    if (values.length === 1) {
+      const y = 100 - values[0]!;
+      return `0,${y} 100,${y}`;
+    }
     return values.map((value, index) => {
-      const x = values.length === 1 ? 50 : (index / (values.length - 1)) * 100;
+      const x = (index / (values.length - 1)) * 100;
       const y = 100 - value;
       return `${x},${y}`;
     }).join(' ');
@@ -75,7 +79,7 @@ export function PredictionMarketDataPanel({ market }: { market: ApiPredictionMar
         </div>
         <div className="relative mt-4 h-64 overflow-hidden border border-line bg-panel-2/30">
           {[0, 25, 50, 75, 100].map(value => <div key={value} className="absolute inset-x-0 border-t border-line/60" style={{ top: `${100 - value}%` }}><span className="absolute right-2 -translate-y-full bg-panel px-1 text-[10px] text-muted">{value}%</span></div>)}
-          {points ? <svg aria-label="YES probability history" className="absolute inset-0 size-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 100 100"><polyline fill="none" points={points} stroke="currentColor" strokeWidth="1.2" vectorEffect="non-scaling-stroke" className="text-signal" /></svg> : null}
+          {points ? <svg aria-label="YES probability history" className="absolute inset-0 size-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 100 100"><polyline fill="none" points={points} stroke="currentColor" strokeWidth="1.2" vectorEffect="non-scaling-stroke" className="text-signal" />{candles.length === 1 ? <circle cx="50" cy={100 - candles[0]!.close} r="1.5" vectorEffect="non-scaling-stroke" className="fill-signal" /> : null}</svg> : null}
           {!loading && !points ? <div className="absolute inset-0 grid place-items-center px-6 text-center text-sm text-muted">The first confirmed trade will start the on-chain probability chart.</div> : null}
           {loading ? <div className="absolute inset-0 grid place-items-center text-sm text-muted">Loading on-chain trades…</div> : null}
           {unavailable ? <div className="absolute inset-x-0 bottom-3 text-center text-xs text-down">Market data is temporarily unavailable.</div> : null}

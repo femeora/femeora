@@ -76,7 +76,7 @@ const marketCreated = parseAbiItem(
   'event MarketCreated(uint256 indexed marketId, bytes32 indexed questionHash, string question, bytes32 indexed metadataHash, address vault, address pool, address router, address yesToken, address noToken, uint256 tickX18, uint16 initialActiveBin, uint64 tradingCloseTime, uint64 resolutionDeadline, uint256 collateralCap)'
 );
 const predictionSwap = parseAbiItem(
-  'event Swap(address indexed sender,address indexed recipient,bool indexed collateralToOutcome,uint256 amountIn,uint256 amountOut,uint16 activeBinBefore,uint16 activeBinAfter,uint256 totalFee,uint256 protocolFee,uint16 binsConsumed)'
+  'event Swap(address indexed sender,address indexed recipient,bool collateralToOutcome,uint256 amountIn,uint256 amountOut,uint16 activeBinBefore,uint16 activeBinAfter,uint256 totalFee,uint256 protocolFee,uint16 binsConsumed)'
 );
 
 const createMarketRequest = z.object({
