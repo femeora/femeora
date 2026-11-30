@@ -102,4 +102,21 @@ contract ConditionalVaultTest {
         vm.prank(ALICE);
         vault.split(1, ALICE);
     }
+
+    function testFuzz_CompleteSetAccountingAlwaysRemainsFullyCollateralized(uint256 rawAmount, uint256 rawMerge)
+        public
+    {
+        uint256 amount = 1 + (rawAmount % 5_000e6);
+        uint256 mergeAmount = rawMerge % (amount + 1);
+        vm.prank(ALICE);
+        vault.split(amount, ALICE);
+        if (mergeAmount != 0) {
+            vm.prank(ALICE);
+            vault.merge(mergeAmount, ALICE);
+        }
+        uint256 remaining = amount - mergeAmount;
+        require(yes.totalSupply() == remaining && no.totalSupply() == remaining, "complete set supply");
+        require(vault.collateralLocked() == remaining, "locked accounting");
+        require(collateral.balanceOf(address(vault)) >= vault.outstandingLiability(), "fully collateralized");
+    }
 }

@@ -1,7 +1,9 @@
 'use client';
 
 import { ApiPredictionActionPreparationSchema, type ApiPredictionMarket } from '@fomeora/types';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { useSWRConfig } from 'swr';
 
 import { friendlyErrorMessage } from '@/components/feedback/friendlyError';
 import { Button } from '@/components/ui/Button';
@@ -11,6 +13,8 @@ import { browserApiRequest } from '@/lib/api/client';
 
 export function PredictionLiquidityPanel({ market }: { market: ApiPredictionMarket }) {
   const wallet = useWallet();
+  const router = useRouter();
+  const { mutate } = useSWRConfig();
   const [action, setAction] = useState<'add' | 'remove'>('add');
   const [lowerBin, setLowerBin] = useState(Math.max(1, market.activeBin - 5));
   const [upperBin, setUpperBin] = useState(Math.min(99, market.activeBin + 5));
@@ -38,6 +42,8 @@ export function PredictionLiquidityPanel({ market }: { market: ApiPredictionMark
       const receipt = await waitForWalletReceipt(hash);
       if (receipt.status !== 'success') throw new Error('PREDICTION_LIQUIDITY_ACTION_FAILED');
       setMessage(`Confirmed · ${hash.slice(0, 10)}…`);
+      await mutate(['fomeora-api', `/v1/markets/${market.id}/accounts/${wallet.account}`]);
+      router.refresh();
     } catch (cause) {
       setMessage(friendlyErrorMessage(cause instanceof Error ? cause.message : 'PREDICTION_LIQUIDITY_ACTION_FAILED'));
     } finally {
@@ -58,7 +64,7 @@ export function PredictionLiquidityPanel({ market }: { market: ApiPredictionMark
       </div>
       <p className="mt-4 border border-down/40 bg-down/5 p-3 text-xs leading-relaxed text-muted">Prediction LPs can finish entirely on the losing side. If YES resolves at 100%, YES asks sold below settlement and the difference is not recoverable.</p>
       {message ? <p className="mt-3 text-sm text-muted">{message}</p> : null}
-      <Button className="mt-4 w-full" variant="primary" disabled={busy || lowerBin > upperBin} onClick={() => void execute()}>{busy ? 'Confirming…' : wallet.account ? `${action === 'add' ? 'Review liquidity' : 'Remove full range'}` : 'Connect wallet'}</Button>
+      <Button className="mt-4 w-full" variant="primary" disabled={busy || lowerBin > upperBin} onClick={() => void execute()}>{busy ? 'Confirming…' : wallet.account ? `${action === 'add' ? 'Review liquidity' : market.state === 'resolved' ? 'Remove & redeem' : 'Remove full range'}` : 'Connect wallet'}</Button>
     </div>
   );
 }

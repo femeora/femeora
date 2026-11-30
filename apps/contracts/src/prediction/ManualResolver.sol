@@ -29,10 +29,12 @@ contract ManualResolver {
     error ChallengeActive();
     error ChallengeClosed();
     error RevisionAlreadyUsed();
+    error MarketStillTrading();
 
     address public committee;
     uint64 public immutable challengeWindow;
     mapping(address marketVault => bool registered) public isMarket;
+    mapping(address marketVault => uint64 closeTime) public earliestResolutionTime;
     mapping(address account => bool enabled) public isRegistrar;
     mapping(address marketVault => Proposal proposal) public proposals;
     mapping(address marketVault => mapping(uint32 disputeIndex => bytes32 noteHash)) public disputeNotes;
@@ -70,13 +72,13 @@ contract ManualResolver {
         challengeWindow = challengeWindow_;
     }
 
-    function registerMarket(address marketVault) external onlyCommittee {
-        _registerMarket(marketVault);
+    function registerMarket(address marketVault, uint64 tradingCloseTime) external onlyCommittee {
+        _registerMarket(marketVault, tradingCloseTime);
     }
 
-    function registerMarketFromFactory(address marketVault) external {
+    function registerMarketFromFactory(address marketVault, uint64 tradingCloseTime) external {
         if (!isRegistrar[msg.sender]) revert Unauthorized();
-        _registerMarket(marketVault);
+        _registerMarket(marketVault, tradingCloseTime);
     }
 
     function setRegistrar(address registrar, bool enabled) external onlyCommittee {
@@ -92,12 +94,14 @@ contract ManualResolver {
         emit CommitteeUpdated(previous, committee_);
     }
 
-    function _registerMarket(address marketVault) private {
+    function _registerMarket(address marketVault, uint64 tradingCloseTime) private {
         if (
             marketVault == address(0) || marketVault.code.length == 0 || isMarket[marketVault]
                 || IResolvableConditionalVault(marketVault).resolver() != address(this)
+                || tradingCloseTime <= block.timestamp
         ) revert InvalidMarket();
         isMarket[marketVault] = true;
+        earliestResolutionTime[marketVault] = tradingCloseTime;
         emit MarketRegistered(marketVault);
     }
 
@@ -106,6 +110,7 @@ contract ManualResolver {
         onlyCommittee
     {
         if (!isMarket[marketVault]) revert InvalidMarket();
+        if (block.timestamp < earliestResolutionTime[marketVault]) revert MarketStillTrading();
         Proposal storage proposal = proposals[marketVault];
         if (proposal.challengeEndsAt != 0 || proposal.finalized) revert InvalidProposal();
         _validatePayout(payoutYesX18, payoutNoX18, evidenceHash);

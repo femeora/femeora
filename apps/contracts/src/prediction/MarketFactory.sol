@@ -6,6 +6,11 @@ import {ConditionalVault} from "./ConditionalVault.sol";
 import {DlmmPredictionPool} from "./DlmmPredictionPool.sol";
 import {ManualResolver} from "./ManualResolver.sol";
 import {PredictionRouter} from "./PredictionRouter.sol";
+import {
+    PredictionPoolDeployer,
+    PredictionRouterDeployer,
+    PredictionVaultDeployer
+} from "./PredictionComponentDeployers.sol";
 
 interface IERC20PredictionMetadata {
     function decimals() external view returns (uint8);
@@ -54,6 +59,9 @@ contract MarketFactory {
     uint16 public immutable protocolFeeShareBps;
     uint256 public immutable maximumMarketCollateralCap;
     uint256 public immutable globalCollateralCap;
+    PredictionVaultDeployer public immutable vaultDeployer;
+    PredictionPoolDeployer public immutable poolDeployer;
+    PredictionRouterDeployer public immutable routerDeployer;
 
     address public administrator;
     uint256 public marketCount;
@@ -92,12 +100,16 @@ contract MarketFactory {
         address protocolFeeRecipient_,
         uint16 protocolFeeShareBps_,
         uint256 maximumMarketCollateralCap_,
-        uint256 globalCollateralCap_
+        uint256 globalCollateralCap_,
+        address vaultDeployer_,
+        address poolDeployer_,
+        address routerDeployer_
     ) {
         if (
             collateral_ == address(0) || resolver_ == address(0) || administrator_ == address(0)
                 || protocolFeeRecipient_ == address(0) || protocolFeeShareBps_ > 10_000
                 || maximumMarketCollateralCap_ == 0 || globalCollateralCap_ < maximumMarketCollateralCap_
+                || vaultDeployer_.code.length == 0 || poolDeployer_.code.length == 0 || routerDeployer_.code.length == 0
         ) revert InvalidConfiguration();
         uint8 decimals = IERC20PredictionMetadata(collateral_).decimals();
         if (decimals > 36) revert InvalidConfiguration();
@@ -109,6 +121,9 @@ contract MarketFactory {
         protocolFeeShareBps = protocolFeeShareBps_;
         maximumMarketCollateralCap = maximumMarketCollateralCap_;
         globalCollateralCap = globalCollateralCap_;
+        vaultDeployer = PredictionVaultDeployer(vaultDeployer_);
+        poolDeployer = PredictionPoolDeployer(poolDeployer_);
+        routerDeployer = PredictionRouterDeployer(routerDeployer_);
     }
 
     function createMarket(MarketConfig calldata config) external returns (uint256 marketId) {
@@ -122,7 +137,7 @@ contract MarketFactory {
         ) revert InvalidConfiguration();
         uint256 binCount = LinearBinMath.binCount(config.tickX18);
         if (config.initialActiveBin == 0 || config.initialActiveBin >= binCount) revert InvalidConfiguration();
-        ConditionalVault vault = new ConditionalVault(
+        ConditionalVault vault = vaultDeployer.deploy(
             collateral,
             collateralDecimals,
             address(resolver),
@@ -131,20 +146,22 @@ contract MarketFactory {
             config.collateralCap,
             config.symbol
         );
-        DlmmPredictionPool pool = new DlmmPredictionPool(
-            address(vault),
-            config.tickX18,
-            config.initialActiveBin,
-            config.tradingCloseTime,
-            config.baseFeeBps,
-            config.maxTimeFeeBps,
-            config.timeFeeWindow,
-            administrator,
-            protocolFeeRecipient,
-            protocolFeeShareBps
+        DlmmPredictionPool pool = poolDeployer.deploy(
+            PredictionPoolDeployer.PoolConfig({
+                vault: address(vault),
+                tickX18: config.tickX18,
+                initialActiveBin: config.initialActiveBin,
+                tradingCloseTime: config.tradingCloseTime,
+                baseFeeBps: config.baseFeeBps,
+                maxTimeFeeBps: config.maxTimeFeeBps,
+                timeFeeWindow: config.timeFeeWindow,
+                administrator: administrator,
+                protocolFeeRecipient: protocolFeeRecipient,
+                protocolFeeShareBps: protocolFeeShareBps
+            })
         );
-        PredictionRouter router = new PredictionRouter(address(vault), address(pool));
-        resolver.registerMarketFromFactory(address(vault));
+        PredictionRouter router = routerDeployer.deploy(address(vault), address(pool));
+        resolver.registerMarketFromFactory(address(vault), config.tradingCloseTime);
 
         marketId = ++marketCount;
         isMarketVault[address(vault)] = true;

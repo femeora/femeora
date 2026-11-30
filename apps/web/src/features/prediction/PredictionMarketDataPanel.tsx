@@ -1,0 +1,88 @@
+'use client';
+
+import {
+  ApiPredictionCandlesSchema,
+  ApiPredictionDepthSchema,
+  type ApiPredictionCandle,
+  type ApiPredictionDepthLevel,
+  type ApiPredictionMarket,
+} from '@fomeora/types';
+import { useEffect, useMemo, useState } from 'react';
+
+import { browserApiRequest } from '@/lib/api/client';
+
+type Interval = '5m' | '15m' | '1h' | '4h';
+
+export function PredictionMarketDataPanel({ market }: { market: ApiPredictionMarket }) {
+  const [interval, setInterval] = useState<Interval>('1h');
+  const [candles, setCandles] = useState<ApiPredictionCandle[]>([]);
+  const [depth, setDepth] = useState<ApiPredictionDepthLevel[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [unavailable, setUnavailable] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      setUnavailable(false);
+      return Promise.all([
+        browserApiRequest(`/v1/markets/${market.id}/candles?interval=${interval}`, ApiPredictionCandlesSchema),
+        browserApiRequest(`/v1/markets/${market.id}/depth`, ApiPredictionDepthSchema),
+      ]).then(([candleResult, depthResult]) => {
+        if (!active) return;
+        setCandles(candleResult.data);
+        setDepth(depthResult.data);
+      }).catch(() => {
+        if (active) setUnavailable(true);
+      }).finally(() => {
+        if (active) setLoading(false);
+      });
+    };
+    setLoading(true);
+    void load();
+    const timer = window.setInterval(() => void load(), 15_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [interval, market.id]);
+
+  const points = useMemo(() => {
+    const values = candles.map(candle => candle.close);
+    if (!values.length) return '';
+    return values.map((value, index) => {
+      const x = values.length === 1 ? 50 : (index / (values.length - 1)) * 100;
+      const y = 100 - value;
+      return `${x},${y}`;
+    }).join(' ');
+  }, [candles]);
+  const latest = candles.at(-1)?.close ?? market.probabilityBps / 100;
+  const maximumDepth = Math.max(1, ...depth.map(level => Number(level.yes) + Number(level.collateral)));
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="glass p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+          <div><h2 className="font-medium">Probability chart</h2><p className="mt-1 t-label text-muted">YES · {latest.toFixed(2)}%</p></div>
+          <div className="flex border border-line">
+            {(['5m', '15m', '1h', '4h'] as const).map(value => <button key={value} type="button" className={`min-h-9 px-3 t-label ${interval === value ? 'bg-signal text-ink' : 'text-muted'}`} onClick={() => setInterval(value)}>{value.toUpperCase()}</button>)}
+          </div>
+        </div>
+        <div className="relative mt-4 h-64 overflow-hidden border border-line bg-panel-2/30">
+          {[0, 25, 50, 75, 100].map(value => <div key={value} className="absolute inset-x-0 border-t border-line/60" style={{ top: `${100 - value}%` }}><span className="absolute right-2 -translate-y-full bg-panel px-1 text-[10px] text-muted">{value}%</span></div>)}
+          {points ? <svg aria-label="YES probability history" className="absolute inset-0 size-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 100 100"><polyline fill="none" points={points} stroke="currentColor" strokeWidth="1.2" vectorEffect="non-scaling-stroke" className="text-signal" /></svg> : null}
+          {!loading && !points ? <div className="absolute inset-0 grid place-items-center px-6 text-center text-sm text-muted">The first confirmed trade will start the on-chain probability chart.</div> : null}
+          {loading ? <div className="absolute inset-0 grid place-items-center text-sm text-muted">Loading on-chain trades…</div> : null}
+          {unavailable ? <div className="absolute inset-x-0 bottom-3 text-center text-xs text-down">Market data is temporarily unavailable.</div> : null}
+        </div>
+      </div>
+      <div className="glass p-5">
+        <div className="border-b border-line pb-3"><h2 className="font-medium">Liquidity depth</h2><p className="mt-1 t-label text-muted">Around active probability</p></div>
+        <div className="mt-3 grid grid-cols-[3rem_1fr_4.5rem] gap-2 t-label text-muted"><span>YES</span><span>Liquidity</span><span className="text-right">USDG</span></div>
+        <div className="mt-2 max-h-64 space-y-1 overflow-y-auto">
+          {depth.map(level => {
+            const width = Math.max(2, ((Number(level.yes) + Number(level.collateral)) / maximumDepth) * 100);
+            return <div key={level.binId} className={`relative grid grid-cols-[3rem_1fr_4.5rem] items-center gap-2 px-1 py-1.5 text-xs ${level.binId === market.activeBin ? 'text-signal' : 'text-muted'}`}><span>{level.probability.toFixed(1)}%</span><span className="relative h-3 bg-panel-2"><span className="absolute inset-y-0 left-0 bg-signal/30" style={{ width: `${width}%` }} /></span><span className="truncate text-right">{level.collateral}</span></div>;
+          })}
+          {!loading && depth.length === 0 ? <p className="py-8 text-center text-sm text-muted">No liquidity has been added near the active price.</p> : null}
+        </div>
+      </div>
+    </div>
+  );
+}

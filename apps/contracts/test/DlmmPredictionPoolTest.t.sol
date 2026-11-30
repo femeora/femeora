@@ -4,6 +4,7 @@ pragma solidity 0.8.26;
 import {ConditionalVault} from "../src/prediction/ConditionalVault.sol";
 import {DlmmPredictionPool} from "../src/prediction/DlmmPredictionPool.sol";
 import {OutcomeToken} from "../src/prediction/OutcomeToken.sol";
+import {PredictionFeeCollector} from "../src/prediction/PredictionFeeCollector.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 
 interface PredictionPoolVm {
@@ -21,6 +22,7 @@ contract DlmmPredictionPoolTest {
     ConditionalVault private vault;
     OutcomeToken private yes;
     DlmmPredictionPool private pool;
+    PredictionFeeCollector private feeCollector;
     uint64 private closeTime;
 
     function setUp() public {
@@ -30,8 +32,9 @@ contract DlmmPredictionPoolTest {
             address(collateral), 6, address(this), address(0), uint64(block.timestamp + 7 days), 5_000e6, "ETH-5K"
         );
         yes = vault.yesToken();
+        feeCollector = new PredictionFeeCollector(TREASURY);
         pool = new DlmmPredictionPool(
-            address(vault), 1e16, 50, closeTime, 50, 300, 72 hours, address(this), TREASURY, 2_000
+            address(vault), 1e16, 50, closeTime, 50, 300, 72 hours, address(this), address(feeCollector), 2_000
         );
 
         collateral.mint(ALICE, 1_000e6);
@@ -72,6 +75,17 @@ contract DlmmPredictionPoolTest {
         require(amountIn == quotedInput && bins == quotedBins, "quote execution parity");
     }
 
+    function test_ProtocolFeesCanBeCollectedPermissionlesslyWithoutTailReserve() public {
+        _addActiveLiquidity(100e6, 100e6);
+        vm.prank(ALICE);
+        pool.swapExactInput(true, 10e6, 19_900_000, 10, ALICE, block.timestamp + 1);
+        uint256 treasuryBefore = collateral.balanceOf(TREASURY);
+        (, uint256 collateralFees) = feeCollector.collect(address(pool));
+        require(collateralFees == 10_000, "collected collateral fee");
+        require(collateral.balanceOf(TREASURY) == treasuryBefore + collateralFees, "treasury received");
+        require(pool.protocolCollateralFees() == 0, "pool fees cleared");
+    }
+
     function test_ExactInputQuoteMatchesExecution() public {
         _addActiveLiquidity(100e6, 100e6);
         (uint256 quotedOutput, uint16 quotedBins) = pool.quoteExactInput(true, 10e6, 10);
@@ -79,8 +93,7 @@ contract DlmmPredictionPoolTest {
         require(quotedBins == 1, "quoted bins");
 
         vm.prank(ALICE);
-        (uint256 amountOut, uint16 bins) =
-            pool.swapExactInput(true, 10e6, quotedOutput, 10, ALICE, block.timestamp + 1);
+        (uint256 amountOut, uint16 bins) = pool.swapExactInput(true, 10e6, quotedOutput, 10, ALICE, block.timestamp + 1);
         require(amountOut == quotedOutput && bins == quotedBins, "quote execution parity");
     }
 
@@ -133,6 +146,22 @@ contract DlmmPredictionPoolTest {
         vm.expectRevert(DlmmPredictionPool.MarketNotTrading.selector);
         vm.prank(ALICE);
         pool.swapExactInput(true, 1e6, 0, 1, ALICE, block.timestamp + 1);
+    }
+
+    function test_RemoveAndRedeemBurnsLosingOutcomeAndReturnsPoolCollateral() public {
+        _addActiveLiquidity(50e6, 50e6);
+        uint256 shares = pool.sharesOf(50, ALICE);
+        vault.resolve(0, 1e18);
+        DlmmPredictionPool.RemoveBin[] memory removals = new DlmmPredictionPool.RemoveBin[](1);
+        removals[0] = DlmmPredictionPool.RemoveBin(50, shares, 0, 0);
+        uint256 collateralBefore = collateral.balanceOf(ALICE);
+        vm.prank(ALICE);
+        (uint256 outcomeAmount, uint256 poolCollateral, uint256 redeemedCollateral) =
+            pool.removeAndRedeemBatch(bytes32("remove-loser"), removals, 0, 0, ALICE, block.timestamp + 1);
+        require(outcomeAmount == 50e6, "outcome removed");
+        require(poolCollateral == 50e6 && redeemedCollateral == 0, "losing outcome payout");
+        require(collateral.balanceOf(ALICE) == collateralBefore + 50e6, "pool collateral returned");
+        require(pool.sharesOf(50, ALICE) == 0, "position removed");
     }
 
     function test_TimeFeeRisesQuadraticallyTowardClose() public {

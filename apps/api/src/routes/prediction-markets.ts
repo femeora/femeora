@@ -19,11 +19,13 @@ const factoryAbi = parseAbi([
 const poolAbi = parseAbi([
   'function activeBin() view returns (uint16)',
   'function marketState() view returns (uint8)',
+  'function currentFeeBps() view returns (uint256)',
   'function quoteExactInput(bool collateralToOutcome,uint256 amountIn,uint16 maximumBinCrossings) view returns (uint256 amountOut,uint16 binsConsumed)',
   'function quoteExactOutput(bool collateralToOutcome,uint256 amountOut,uint16 maximumBinCrossings) view returns (uint256 amountIn,uint16 binsConsumed)',
   'function sharesOf(uint16,address) view returns (uint256)',
   'function addLiquidityBatch(bytes32 operationId,(uint16 binId,uint256 outcomeAmount,uint256 collateralAmount,uint256 minimumShares)[] additions,uint16 expectedActiveBin,address recipient,uint256 deadline) returns (uint256 totalOutcome,uint256 totalCollateral)',
   'function removeLiquidityBatch(bytes32 operationId,(uint16 binId,uint256 shares,uint256 minimumOutcome,uint256 minimumCollateral)[] removals,uint256 minimumTotalOutcome,uint256 minimumTotalCollateral,address recipient,uint256 deadline) returns (uint256 totalOutcome,uint256 totalCollateral)',
+  'function removeAndRedeemBatch(bytes32 operationId,(uint16 binId,uint256 shares,uint256 minimumOutcome,uint256 minimumCollateral)[] removals,uint256 minimumTotalOutcome,uint256 minimumTotalCollateral,address recipient,uint256 deadline) returns (uint256 totalOutcome,uint256 totalCollateral,uint256 redeemedCollateral)',
 ]);
 const routerAbi = parseAbi([
   'function buyYes(uint256 collateralAmount,uint256 minimumYesOut,uint16 maximumBinCrossings,address recipient,uint256 deadline) returns (uint256 yesOut)',
@@ -33,7 +35,10 @@ const routerAbi = parseAbi([
 ]);
 const vaultAbi = parseAbi([
   'function collateralLocked() view returns (uint256)',
+  'function split(uint256 amount,address recipient)',
+  'function merge(uint256 amount,address recipient)',
   'function redeem(uint256 yesAmount,uint256 noAmount,address recipient) returns (uint256 collateralAmount)',
+  'function fallbackInvalid()',
 ]);
 const resolverAbi = parseAbi([
   'function committee() view returns (address)',
@@ -41,9 +46,23 @@ const resolverAbi = parseAbi([
   'function revise(address marketVault,uint256 payoutYesX18,uint256 payoutNoX18,bytes32 evidenceHash)',
   'function dispute(address marketVault,bytes32 noteHash)',
   'function finalize(address marketVault)',
+  'function proposals(address marketVault) view returns (uint128 payoutYesX18,uint128 payoutNoX18,uint64 challengeEndsAt,uint32 disputeCount,bool revised,bool finalized,bytes32 evidenceHash)',
 ]);
+const safeAbi = parseAbi([
+  'function getOwners() view returns (address[])',
+  'function getThreshold() view returns (uint256)',
+  'function nonce() view returns (uint256)',
+  'function approvedHashes(address owner,bytes32 hash) view returns (uint256)',
+  'function getTransactionHash(address to,uint256 value,bytes data,uint8 operation,uint256 safeTxGas,uint256 baseGas,uint256 gasPrice,address gasToken,address refundReceiver,uint256 nonce) view returns (bytes32)',
+  'function approveHash(bytes32 hashToApprove)',
+  'function execTransaction(address to,uint256 value,bytes data,uint8 operation,uint256 safeTxGas,uint256 baseGas,uint256 gasPrice,address gasToken,address payable refundReceiver,bytes signatures) returns (bool success)',
+]);
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as const;
 const marketCreated = parseAbiItem(
   'event MarketCreated(uint256 indexed marketId, bytes32 indexed questionHash, string question, bytes32 indexed metadataHash, address vault, address pool, address router, address yesToken, address noToken, uint256 tickX18, uint16 initialActiveBin, uint64 tradingCloseTime, uint64 resolutionDeadline, uint256 collateralCap)'
+);
+const predictionSwap = parseAbiItem(
+  'event Swap(address indexed sender,address indexed recipient,bool indexed collateralToOutcome,uint256 amountIn,uint256 amountOut,uint16 activeBinBefore,uint16 activeBinAfter,uint256 totalFee,uint256 protocolFee,uint16 binsConsumed)'
 );
 
 const createMarketRequest = z.object({
@@ -76,12 +95,85 @@ const liquidityRequest = z.object({
 });
 const resolutionRequest = z.object({
   walletAddress: address,
-  action: z.enum(['redeem', 'propose', 'revise', 'dispute', 'finalize']),
+  action: z.enum(['redeem', 'propose', 'revise', 'dispute', 'finalize', 'fallbackInvalid']),
   outcome: z.enum(['yes', 'no', 'invalid']).optional(),
   evidenceHash: bytes32.optional(),
 });
+const outcomeRequest = z.object({
+  walletAddress: address,
+  action: z.enum(['split', 'merge']),
+  amount: z.string().regex(/^\d+(?:\.\d+)?$/),
+});
 
 const iso = (seconds: bigint) => new Date(Number(seconds) * 1_000).toISOString();
+
+export function prevalidatedSafeSignatures(owners: readonly Address[]): Hex {
+  const payload = [...owners]
+    .sort((left, right) => left.toLowerCase().localeCompare(right.toLowerCase()))
+    .map(owner => `${owner.slice(2).padStart(64, '0')}${'0'.repeat(64)}01`)
+    .join('');
+  return `0x${payload}`;
+}
+
+export function allocateExact(total: bigint, count: number, index: number): bigint {
+  if (count <= 0 || index < 0 || index >= count) return 0n;
+  const divisor = BigInt(count);
+  return total / divisor + (BigInt(index) < total % divisor ? 1n : 0n);
+}
+
+async function prepareSafeResolution(
+  client: ApiChainClient,
+  chainId: number,
+  safe: Address,
+  wallet: Address,
+  target: Address,
+  targetData: Hex,
+) {
+  const [owners, thresholdRaw, nonce] = await Promise.all([
+    client.readContract({ address: safe, abi: safeAbi, functionName: 'getOwners' }),
+    client.readContract({ address: safe, abi: safeAbi, functionName: 'getThreshold' }),
+    client.readContract({ address: safe, abi: safeAbi, functionName: 'nonce' }),
+  ]);
+  const owner = owners.find(candidate => candidate.toLowerCase() === wallet.toLowerCase());
+  if (!owner) throw new Error('RESOLUTION_SAFE_OWNER_REQUIRED');
+  const transactionHash = await client.readContract({
+    address: safe,
+    abi: safeAbi,
+    functionName: 'getTransactionHash',
+    args: [target, 0n, targetData, 0, 0n, 0n, 0n, ZERO_ADDRESS, ZERO_ADDRESS, nonce],
+  });
+  const approvalValues = await Promise.all(owners.map(candidate => client.readContract({
+    address: safe,
+    abi: safeAbi,
+    functionName: 'approvedHashes',
+    args: [candidate, transactionHash],
+  })));
+  const approvedOwners = owners.filter((_, index) => approvalValues[index] !== 0n);
+  const threshold = Number(thresholdRaw);
+  const walletApproved = approvalValues[owners.indexOf(owner)] !== 0n;
+  let stage: 'approve' | 'waiting' | 'execute';
+  let data: Hex;
+  if (!walletApproved) {
+    stage = 'approve';
+    data = encodeFunctionData({ abi: safeAbi, functionName: 'approveHash', args: [transactionHash] });
+  } else if (approvedOwners.length < threshold) {
+    stage = 'waiting';
+    data = encodeFunctionData({ abi: safeAbi, functionName: 'approveHash', args: [transactionHash] });
+  } else {
+    stage = 'execute';
+    data = encodeFunctionData({
+      abi: safeAbi,
+      functionName: 'execTransaction',
+      args: [target, 0n, targetData, 0, 0n, 0n, 0n, ZERO_ADDRESS, ZERO_ADDRESS, prevalidatedSafeSignatures(approvedOwners.slice(0, threshold))],
+    });
+  }
+  let gas: bigint | undefined;
+  if (stage !== 'waiting') gas = await client.estimateGas({ account: wallet, to: safe, data });
+  return {
+    transaction: { chainId, to: safe, data, value: '0x0' as const, ...(gas ? { gas: toHex((gas * 120n) / 100n) } : {}) },
+    governance: { safe, transactionHash, stage, approvals: approvedOwners.length, threshold },
+  };
+}
 
 async function questionMap(client: ApiChainClient, factory: Address, fromBlock: bigint) {
   const logs = await client.getLogs({ address: factory, event: marketCreated, fromBlock, toBlock: 'latest' });
@@ -95,10 +187,12 @@ async function marketJson(client: ApiChainClient, factory: Address, id: bigint, 
     functionName: 'market',
     args: [id],
   });
-  const [activeBin, state, collateralLocked] = await Promise.all([
+  const resolver = await client.readContract({ address: factory, abi: factoryAbi, functionName: 'resolver' });
+  const [activeBin, state, collateralLocked, proposal] = await Promise.all([
     client.readContract({ address: market.pool, abi: poolAbi, functionName: 'activeBin' }),
     client.readContract({ address: market.pool, abi: poolAbi, functionName: 'marketState' }),
     client.readContract({ address: market.vault, abi: vaultAbi, functionName: 'collateralLocked' }),
+    client.readContract({ address: resolver, abi: resolverAbi, functionName: 'proposals', args: [market.vault] }),
   ]);
   const probabilityBps = Number((BigInt(activeBin) * market.tickX18 * 10_000n) / 1_000_000_000_000_000_000n);
   return {
@@ -120,6 +214,15 @@ async function marketJson(client: ApiChainClient, factory: Address, id: bigint, 
     tradingCloseTime: iso(market.tradingCloseTime),
     resolutionDeadline: iso(market.resolutionDeadline),
     createdAt: iso(market.createdAt),
+    resolution: proposal[2] === 0n ? null : {
+      payoutYesX18: proposal[0].toString(),
+      payoutNoX18: proposal[1].toString(),
+      challengeEndsAt: iso(proposal[2]),
+      disputeCount: proposal[3],
+      revised: proposal[4],
+      finalized: proposal[5],
+      evidenceHash: proposal[6],
+    },
   };
 }
 
@@ -154,6 +257,104 @@ export async function registerPredictionMarketRoutes(
       params.data.id,
       questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`
     );
+  });
+
+  app.get('/v1/markets/:id/accounts/:wallet', async (request, reply) => {
+    if (!factory) return reply.status(503).send({ error: 'PREDICTION_MARKETS_NOT_DEPLOYED' });
+    const params = z.object({ id: z.coerce.bigint().positive(), wallet: address }).safeParse(request.params);
+    if (!params.success) return reply.status(400).send({ error: 'INVALID_MARKET_ACCOUNT' });
+    const questions = await questionMap(client, factory, BigInt(deploymentBlock));
+    const market = await marketJson(client, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
+    const [collateral, decimals] = await Promise.all([
+      client.readContract({ address: factory, abi: factoryAbi, functionName: 'collateral' }),
+      client.readContract({ address: factory, abi: factoryAbi, functionName: 'collateralDecimals' }),
+    ]);
+    const [collateralBalance, yesBalance, noBalance] = await Promise.all([
+      client.readContract({ address: collateral, abi: erc20Abi, functionName: 'balanceOf', args: [params.data.wallet] }),
+      client.readContract({ address: market.yesToken, abi: erc20Abi, functionName: 'balanceOf', args: [params.data.wallet] }),
+      client.readContract({ address: market.noToken, abi: erc20Abi, functionName: 'balanceOf', args: [params.data.wallet] }),
+    ]);
+    return {
+      walletAddress: params.data.wallet,
+      collateralBalance: formatUnits(collateralBalance, Number(decimals)),
+      yesBalance: formatUnits(yesBalance, Number(decimals)),
+      noBalance: formatUnits(noBalance, Number(decimals)),
+      collateralBalanceRaw: collateralBalance.toString(),
+      yesBalanceRaw: yesBalance.toString(),
+      noBalanceRaw: noBalance.toString(),
+    };
+  });
+
+  app.get('/v1/markets/:id/candles', async (request, reply) => {
+    if (!factory) return reply.status(503).send({ error: 'PREDICTION_MARKETS_NOT_DEPLOYED' });
+    const params = z.object({ id: z.coerce.bigint().positive() }).safeParse(request.params);
+    const query = z.object({ interval: z.enum(['5m', '15m', '1h', '4h']).default('1h') }).safeParse(request.query);
+    if (!params.success || !query.success) return reply.status(400).send({ error: 'INVALID_MARKET_CANDLES_QUERY' });
+    const questions = await questionMap(client, factory, BigInt(deploymentBlock));
+    const market = await marketJson(client, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
+    const logs = await client.getLogs({ address: market.pool, event: predictionSwap, fromBlock: BigInt(deploymentBlock), toBlock: 'latest' });
+    const blockNumbers = [...new Set(logs.map(log => log.blockNumber?.toString()).filter((value): value is string => Boolean(value)))];
+    const blocks = await Promise.all(blockNumbers.map(async value => {
+      const block = await client.getBlock({ blockNumber: BigInt(value) });
+      return [value, Number(block.timestamp)] as const;
+    }));
+    const timestamps = new Map(blocks);
+    const seconds = query.data.interval === '5m' ? 300 : query.data.interval === '15m' ? 900 : query.data.interval === '1h' ? 3_600 : 14_400;
+    const buckets = new Map<number, { open: number; high: number; low: number; close: number; volume: bigint; trades: number }>();
+    for (const log of logs) {
+      const timestamp = log.blockNumber === null ? undefined : timestamps.get(log.blockNumber.toString());
+      if (timestamp === undefined || log.args.activeBinAfter === undefined || log.args.amountIn === undefined) continue;
+      const bucket = Math.floor(timestamp / seconds) * seconds;
+      const priceX18 = BigInt(log.args.activeBinAfter) * BigInt(market.tickX18);
+      const probability = Number((priceX18 * 10_000n) / 1_000_000_000_000_000_000n) / 100;
+      const quoteVolume = log.args.collateralToOutcome === false
+        ? (log.args.amountIn * priceX18) / 1_000_000_000_000_000_000n
+        : log.args.amountIn;
+      const existing = buckets.get(bucket);
+      if (existing) {
+        existing.high = Math.max(existing.high, probability);
+        existing.low = Math.min(existing.low, probability);
+        existing.close = probability;
+        existing.volume += quoteVolume;
+        existing.trades += 1;
+      } else {
+        buckets.set(bucket, { open: probability, high: probability, low: probability, close: probability, volume: quoteVolume, trades: 1 });
+      }
+    }
+    const decimals = await client.readContract({ address: factory, abi: factoryAbi, functionName: 'collateralDecimals' });
+    return { data: [...buckets.entries()].sort(([a], [b]) => a - b).map(([time, candle]) => ({
+      time: new Date(time * 1_000).toISOString(),
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+      volume: formatUnits(candle.volume, Number(decimals)),
+      trades: candle.trades,
+    })) };
+  });
+
+  app.get('/v1/markets/:id/depth', async (request, reply) => {
+    if (!factory) return reply.status(503).send({ error: 'PREDICTION_MARKETS_NOT_DEPLOYED' });
+    const params = z.object({ id: z.coerce.bigint().positive() }).safeParse(request.params);
+    if (!params.success) return reply.status(400).send({ error: 'INVALID_MARKET_ID' });
+    const questions = await questionMap(client, factory, BigInt(deploymentBlock));
+    const market = await marketJson(client, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
+    const maximumBin = Number(1_000_000_000_000_000_000n / BigInt(market.tickX18)) - 1;
+    const from = Math.max(1, market.activeBin - 16);
+    const to = Math.min(maximumBin, market.activeBin + 16);
+    const bins = await Promise.all(Array.from({ length: to - from + 1 }, (_, offset) => from + offset).map(async binId => {
+      const state = await client.readContract({ address: market.pool, abi: [...poolAbi, parseAbiItem('function binState(uint16 binId) view returns (uint128 outcomeReserve,uint128 collateralReserve,uint256 totalShares,uint256 priceX18)')], functionName: 'binState', args: [binId] });
+      return { binId, outcome: state[0], collateral: state[1] };
+    }));
+    const decimals = await client.readContract({ address: factory, abi: factoryAbi, functionName: 'collateralDecimals' });
+    return { data: bins.filter(bin => bin.outcome !== 0n || bin.collateral !== 0n).map(bin => ({
+      binId: bin.binId,
+      probability: Number((BigInt(bin.binId) * BigInt(market.tickX18) * 10_000n) / 1_000_000_000_000_000_000n) / 100,
+      yesRaw: bin.outcome.toString(),
+      collateralRaw: bin.collateral.toString(),
+      yes: formatUnits(bin.outcome, Number(decimals)),
+      collateral: formatUnits(bin.collateral, Number(decimals)),
+    })) };
   });
 
   app.post('/v1/markets/prepare', async (request, reply) => {
@@ -210,6 +411,7 @@ export async function registerPredictionMarketRoutes(
     const down = (value: bigint) => (value * BigInt(10_000 - body.data.slippageBps)) / 10_000n;
     const up = (value: bigint) => (value * BigInt(10_000 + body.data.slippageBps) + 9_999n) / 10_000n;
     const approvals: Array<{ chainId: number; to: Address; data: Hex; value: '0x0' }> = [];
+    const feeBps = Number(await client.readContract({ address: market.pool, abi: poolAbi, functionName: 'currentFeeBps' }));
     const approve = async (token: Address, needed: bigint) => {
       const allowance = await client.readContract({
         address: token,
@@ -225,22 +427,29 @@ export async function registerPredictionMarketRoutes(
       });
     };
     let data: Hex;
+    let estimatedOutputRaw: bigint;
+    let minimumOutputRaw: bigint;
+    let binsConsumed: number;
     if (body.data.side === 'buyYes') {
-      const [out] = await client.readContract({ address: market.pool, abi: poolAbi, functionName: 'quoteExactInput', args: [true, amountRaw, maxBins] });
+      const [out, bins] = await client.readContract({ address: market.pool, abi: poolAbi, functionName: 'quoteExactInput', args: [true, amountRaw, maxBins] });
+      estimatedOutputRaw = out; minimumOutputRaw = down(out); binsConsumed = bins;
       await approve(collateral, amountRaw);
-      data = encodeFunctionData({ abi: routerAbi, functionName: 'buyYes', args: [amountRaw, down(out), maxBins, body.data.walletAddress, deadline] });
+      data = encodeFunctionData({ abi: routerAbi, functionName: 'buyYes', args: [amountRaw, minimumOutputRaw, maxBins, body.data.walletAddress, deadline] });
     } else if (body.data.side === 'sellYes') {
-      const [out] = await client.readContract({ address: market.pool, abi: poolAbi, functionName: 'quoteExactInput', args: [false, amountRaw, maxBins] });
+      const [out, bins] = await client.readContract({ address: market.pool, abi: poolAbi, functionName: 'quoteExactInput', args: [false, amountRaw, maxBins] });
+      estimatedOutputRaw = out; minimumOutputRaw = down(out); binsConsumed = bins;
       await approve(market.yesToken, amountRaw);
-      data = encodeFunctionData({ abi: routerAbi, functionName: 'sellYes', args: [amountRaw, down(out), maxBins, body.data.walletAddress, deadline] });
+      data = encodeFunctionData({ abi: routerAbi, functionName: 'sellYes', args: [amountRaw, minimumOutputRaw, maxBins, body.data.walletAddress, deadline] });
     } else if (body.data.side === 'buyNo') {
-      const [refund] = await client.readContract({ address: market.pool, abi: poolAbi, functionName: 'quoteExactInput', args: [false, amountRaw, maxBins] });
+      const [refund, bins] = await client.readContract({ address: market.pool, abi: poolAbi, functionName: 'quoteExactInput', args: [false, amountRaw, maxBins] });
+      estimatedOutputRaw = amountRaw; minimumOutputRaw = amountRaw; binsConsumed = bins;
       await approve(collateral, amountRaw);
       data = encodeFunctionData({ abi: routerAbi, functionName: 'buyNo', args: [amountRaw, down(refund), maxBins, body.data.walletAddress, deadline] });
     } else {
-      const [collateralIn] = await client.readContract({ address: market.pool, abi: poolAbi, functionName: 'quoteExactOutput', args: [true, amountRaw, maxBins] });
+      const [collateralIn, bins] = await client.readContract({ address: market.pool, abi: poolAbi, functionName: 'quoteExactOutput', args: [true, amountRaw, maxBins] });
       const maximumCollateralIn = up(collateralIn);
       if (maximumCollateralIn >= amountRaw) return reply.status(409).send({ error: 'SELL_NO_HAS_NO_NET_PROCEEDS' });
+      estimatedOutputRaw = amountRaw - collateralIn; minimumOutputRaw = amountRaw - maximumCollateralIn; binsConsumed = bins;
       await approve(market.noToken, amountRaw);
       await approve(collateral, maximumCollateralIn);
       data = encodeFunctionData({ abi: routerAbi, functionName: 'sellNo', args: [amountRaw, maximumCollateralIn, amountRaw - maximumCollateralIn, maxBins, body.data.walletAddress, deadline] });
@@ -250,6 +459,15 @@ export async function registerPredictionMarketRoutes(
       side: body.data.side,
       amount: formatUnits(amountRaw, Number(decimals)),
       amountRaw: amountRaw.toString(),
+      quote: {
+        estimatedOutput: formatUnits(estimatedOutputRaw, Number(decimals)),
+        estimatedOutputRaw: estimatedOutputRaw.toString(),
+        minimumOutput: formatUnits(minimumOutputRaw, Number(decimals)),
+        minimumOutputRaw: minimumOutputRaw.toString(),
+        feeBps,
+        binsConsumed,
+        slippageBps: body.data.slippageBps,
+      },
       approvals,
       trade: { chainId, to: market.router, data, value: '0x0' },
       expiresAt: new Date(Number(deadline) * 1_000).toISOString(),
@@ -282,10 +500,16 @@ export async function registerPredictionMarketRoutes(
       if ((outcomeBins === 0 && totalOutcome !== 0n) || (collateralBins === 0 && totalCollateral !== 0n) || (totalOutcome === 0n && totalCollateral === 0n)) {
         return reply.status(400).send({ error: 'LIQUIDITY_AMOUNTS_DO_NOT_MATCH_RANGE' });
       }
+      let outcomeIndex = 0;
+      let collateralIndex = 0;
       const additions = Array.from({ length: body.data.upperBin - body.data.lowerBin + 1 }, (_, offset) => {
         const binId = body.data.lowerBin + offset;
-        const outcomeAmount = binId >= market.activeBin && outcomeBins ? totalOutcome / BigInt(outcomeBins) : 0n;
-        const collateralAmount = binId <= market.activeBin && collateralBins ? totalCollateral / BigInt(collateralBins) : 0n;
+        const outcomeAmount = binId >= market.activeBin && outcomeBins
+          ? allocateExact(totalOutcome, outcomeBins, outcomeIndex++)
+          : 0n;
+        const collateralAmount = binId <= market.activeBin && collateralBins
+          ? allocateExact(totalCollateral, collateralBins, collateralIndex++)
+          : 0n;
         return { binId, outcomeAmount, collateralAmount, minimumShares: 0n };
       }).filter(item => item.outcomeAmount !== 0n || item.collateralAmount !== 0n);
       const approve = async (token: Address, needed: bigint) => {
@@ -301,10 +525,18 @@ export async function registerPredictionMarketRoutes(
       const balances = await Promise.all(bins.map(binId => client.readContract({ address: market.pool, abi: poolAbi, functionName: 'sharesOf', args: [binId, body.data.walletAddress] })));
       const removals = bins.map((binId, index) => ({ binId, shares: balances[index] ?? 0n, minimumOutcome: 0n, minimumCollateral: 0n })).filter(item => item.shares !== 0n);
       if (!removals.length) return reply.status(409).send({ error: 'NO_LIQUIDITY_IN_RANGE' });
-      data = encodeFunctionData({ abi: poolAbi, functionName: 'removeLiquidityBatch', args: [operationId, removals, 0n, 0n, body.data.walletAddress, deadline] });
+      data = encodeFunctionData({
+        abi: poolAbi,
+        functionName: market.state === 'resolved' ? 'removeAndRedeemBatch' : 'removeLiquidityBatch',
+        args: [operationId, removals, 0n, 0n, body.data.walletAddress, deadline],
+      });
     }
     return {
-      action: body.data.action === 'add' ? 'addLiquidity' : 'removeLiquidity',
+      action: body.data.action === 'add'
+        ? 'addLiquidity'
+        : market.state === 'resolved'
+          ? 'removeAndRedeem'
+          : 'removeLiquidity',
       approvals,
       transaction: { chainId, to: market.pool, data, value: '0x0' },
       expiresAt: new Date(Number(deadline) * 1_000).toISOString(),
@@ -329,6 +561,9 @@ export async function registerPredictionMarketRoutes(
       if (yesAmount === 0n && noAmount === 0n) return reply.status(409).send({ error: 'NO_OUTCOME_TOKENS_TO_REDEEM' });
       to = market.vault;
       data = encodeFunctionData({ abi: vaultAbi, functionName: 'redeem', args: [yesAmount, noAmount, body.data.walletAddress] });
+    } else if (body.data.action === 'fallbackInvalid') {
+      to = market.vault;
+      data = encodeFunctionData({ abi: vaultAbi, functionName: 'fallbackInvalid' });
     } else {
       const resolver = await client.readContract({ address: factory, abi: factoryAbi, functionName: 'resolver' });
       to = resolver;
@@ -340,10 +575,25 @@ export async function registerPredictionMarketRoutes(
       } else {
         if (!body.data.outcome || !body.data.evidenceHash) return reply.status(400).send({ error: 'RESOLUTION_EVIDENCE_REQUIRED' });
         const committee = await client.readContract({ address: resolver, abi: resolverAbi, functionName: 'committee' });
-        if (committee.toLowerCase() !== body.data.walletAddress.toLowerCase()) return reply.status(403).send({ error: 'RESOLUTION_COMMITTEE_REQUIRED' });
         const yes = body.data.outcome === 'yes' ? 1_000_000_000_000_000_000n : body.data.outcome === 'invalid' ? 500_000_000_000_000_000n : 0n;
         const no = 1_000_000_000_000_000_000n - yes;
         data = encodeFunctionData({ abi: resolverAbi, functionName: body.data.action, args: [market.vault, yes, no, body.data.evidenceHash] });
+        if (committee.toLowerCase() !== body.data.walletAddress.toLowerCase()) {
+          try {
+            const prepared = await prepareSafeResolution(client, chainId, committee, body.data.walletAddress, resolver, data);
+            return {
+              action: body.data.action,
+              approvals: [],
+              ...prepared,
+              expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+            };
+          } catch (cause) {
+            if (cause instanceof Error && cause.message === 'RESOLUTION_SAFE_OWNER_REQUIRED') {
+              return reply.status(403).send({ error: cause.message });
+            }
+            throw cause;
+          }
+        }
       }
     }
     const gas = await client.estimateGas({ account: body.data.walletAddress, to, data });
@@ -351,6 +601,40 @@ export async function registerPredictionMarketRoutes(
       action: body.data.action,
       approvals: [],
       transaction: { chainId, to, data, value: '0x0', gas: toHex((gas * 120n) / 100n) },
+      expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+    };
+  });
+
+  app.post('/v1/markets/:id/outcomes/prepare', async (request, reply) => {
+    if (!factory) return reply.status(503).send({ error: 'PREDICTION_MARKETS_NOT_DEPLOYED' });
+    const params = z.object({ id: z.coerce.bigint().positive() }).safeParse(request.params);
+    const body = outcomeRequest.safeParse(request.body);
+    if (!params.success || !body.success) return reply.status(400).send({ error: 'INVALID_OUTCOME_ACTION' });
+    const questions = await questionMap(client, factory, BigInt(deploymentBlock));
+    const market = await marketJson(client, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
+    const [collateral, decimals] = await Promise.all([
+      client.readContract({ address: factory, abi: factoryAbi, functionName: 'collateral' }),
+      client.readContract({ address: factory, abi: factoryAbi, functionName: 'collateralDecimals' }),
+    ]);
+    const amountRaw = parseUnits(body.data.amount, Number(decimals));
+    if (amountRaw === 0n) return reply.status(400).send({ error: 'INVALID_OUTCOME_AMOUNT' });
+    const approvals: Array<{ chainId: number; to: Address; data: Hex; value: '0x0' }> = [];
+    if (body.data.action === 'split') {
+      if (market.state === 'resolved') return reply.status(409).send({ error: 'MARKET_ALREADY_RESOLVED' });
+      const allowance = await client.readContract({ address: collateral, abi: erc20Abi, functionName: 'allowance', args: [body.data.walletAddress, market.vault] });
+      if (allowance < amountRaw) approvals.push({ chainId, to: collateral, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [market.vault, amountRaw] }), value: '0x0' });
+    } else {
+      const [yesBalance, noBalance] = await Promise.all([
+        client.readContract({ address: market.yesToken, abi: erc20Abi, functionName: 'balanceOf', args: [body.data.walletAddress] }),
+        client.readContract({ address: market.noToken, abi: erc20Abi, functionName: 'balanceOf', args: [body.data.walletAddress] }),
+      ]);
+      if (yesBalance < amountRaw || noBalance < amountRaw) return reply.status(409).send({ error: 'INSUFFICIENT_COMPLETE_SETS' });
+    }
+    const data = encodeFunctionData({ abi: vaultAbi, functionName: body.data.action, args: [amountRaw, body.data.walletAddress] });
+    return {
+      action: body.data.action,
+      approvals,
+      transaction: { chainId, to: market.vault, data, value: '0x0' },
       expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
     };
   });

@@ -17,18 +17,21 @@ contract ManualResolverTest {
 
     ManualResolver private resolver;
     ConditionalVault private vault;
+    uint64 private closeTime;
 
     function setUp() public {
         resolver = new ManualResolver(address(this), 24 hours);
         MockERC20 collateral = new MockERC20("Global Dollar", "USDG", 6);
+        closeTime = uint64(block.timestamp + 1 days);
         vault = new ConditionalVault(
             address(collateral), 6, address(resolver), address(0), uint64(block.timestamp + 7 days), 5_000e6, "FEM-100M"
         );
-        resolver.registerMarket(address(vault));
+        resolver.registerMarket(address(vault), closeTime);
     }
 
     function test_ProposalFinalizesAfterChallengeWindow() public {
         bytes32 evidence = keccak256("primary source");
+        vm.warp(closeTime);
         resolver.propose(address(vault), 1e18, 0, evidence);
         vm.expectRevert(ManualResolver.ChallengeActive.selector);
         resolver.finalize(address(vault));
@@ -40,6 +43,7 @@ contract ManualResolverTest {
     }
 
     function test_PublicDisputeAndSingleRevision() public {
+        vm.warp(closeTime);
         resolver.propose(address(vault), 1e18, 0, keccak256("first evidence"));
         vm.prank(DISPUTER);
         resolver.dispute(address(vault), keccak256("dispute evidence"));
@@ -55,6 +59,7 @@ contract ManualResolverTest {
     }
 
     function test_RejectsInvalidPayoutVectorAndLateDispute() public {
+        vm.warp(closeTime);
         vm.expectRevert(ManualResolver.InvalidProposal.selector);
         resolver.propose(address(vault), 6e17, 5e17, keccak256("bad payout"));
 
@@ -73,5 +78,10 @@ contract ManualResolverTest {
         vm.prank(DISPUTER);
         resolver.setRegistrar(address(0xBEEF), true);
         require(resolver.isRegistrar(address(0xBEEF)), "new committee controls registrar");
+    }
+
+    function test_OutcomeCannotBeProposedWhileMarketTrades() public {
+        vm.expectRevert(ManualResolver.MarketStillTrading.selector);
+        resolver.propose(address(vault), 1e18, 0, keccak256("premature"));
     }
 }

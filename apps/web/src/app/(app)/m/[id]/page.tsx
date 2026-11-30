@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
-import { PredictionTradePanel } from '@/features/prediction/PredictionTradePanel';
+import { OutcomeVaultPanel } from '@/features/prediction/OutcomeVaultPanel';
 import { PredictionLiquidityPanel } from '@/features/prediction/PredictionLiquidityPanel';
+import { PredictionMarketDataPanel } from '@/features/prediction/PredictionMarketDataPanel';
 import { PredictionResolutionPanel } from '@/features/prediction/PredictionResolutionPanel';
+import { PredictionTradePanel } from '@/features/prediction/PredictionTradePanel';
 import { getPredictionMarket } from '@/lib/api/server';
 
 export const dynamic = 'force-dynamic';
@@ -39,16 +41,9 @@ export default async function PredictionMarketPage({ params }: { params: { id: s
             </div>
           </div>
           <PredictionResolutionPanel market={market} />
+          <OutcomeVaultPanel market={market} />
           <PredictionLiquidityPanel market={market} />
-          <div className="glass min-h-80 p-5">
-            <div className="flex items-center justify-between border-b border-line pb-3">
-              <h2 className="font-medium">Probability chart</h2>
-              <span className="t-label text-muted">On-chain swaps</span>
-            </div>
-            <div className="flex min-h-64 items-center justify-center text-center text-muted">
-              Candles will appear automatically after indexed mainnet trades.
-            </div>
-          </div>
+          <PredictionMarketDataPanel market={market} />
           <div className="glass p-5">
             <h2 className="font-medium">Resolution</h2>
             <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">

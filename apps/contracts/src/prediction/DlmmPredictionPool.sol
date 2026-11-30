@@ -12,6 +12,7 @@ interface IPredictionVaultView {
     function yesToken() external view returns (address);
     function resolutionDeadline() external view returns (uint64);
     function state() external view returns (uint8);
+    function redeem(uint256 yesAmount, uint256 noAmount, address recipient) external returns (uint256 collateralAmount);
 }
 
 /// @notice Linear-bin YES/collateral pool for one binary prediction market.
@@ -23,7 +24,6 @@ contract DlmmPredictionPool is ReentrancyGuard {
     uint256 public constant MAX_BATCH_BINS = 199;
     uint16 public constant MAX_SWAP_BIN_CROSSINGS = 256;
     uint256 private constant BPS = 10_000;
-    address private constant LOCKED_LIQUIDITY_ACCOUNT = address(1);
 
     enum MarketState {
         Trading,
@@ -187,6 +187,16 @@ contract DlmmPredictionPool is ReentrancyGuard {
         return MarketState.Trading;
     }
 
+    /// @notice Fee-collector compatibility aliases. Prediction pools use YES as
+    /// token0 and collateral as token1.
+    function token0() external view returns (address) {
+        return outcomeToken;
+    }
+
+    function token1() external view returns (address) {
+        return collateralToken;
+    }
+
     function currentFeeBps() public view returns (uint256) {
         uint256 remaining = block.timestamp >= tradingCloseTime ? 0 : tradingCloseTime - block.timestamp;
         uint256 timeFee = LinearBinMath.timeFeeBps(remaining, timeFeeWindow, maxTimeFeeBps);
@@ -254,6 +264,32 @@ contract DlmmPredictionPool is ReentrancyGuard {
         if (totalOutcome < minimumTotalOutcome || totalCollateral < minimumTotalCollateral) revert SlippageExceeded();
         if (totalOutcome != 0) outcomeToken.pushExact(recipient, totalOutcome);
         if (totalCollateral != 0) collateralToken.pushExact(recipient, totalCollateral);
+    }
+
+    /// @notice Removes liquidity after resolution and redeems the withdrawn YES
+    /// tokens in the same transaction.
+    function removeAndRedeemBatch(
+        bytes32 operationId,
+        RemoveBin[] calldata removals,
+        uint256 minimumTotalOutcome,
+        uint256 minimumTotalCollateral,
+        address recipient,
+        uint256 deadline
+    ) external nonReentrant returns (uint256 totalOutcome, uint256 totalCollateral, uint256 redeemedCollateral) {
+        _validateCall(recipient, deadline);
+        if (marketState() != MarketState.Resolved) revert MarketNotTrading();
+        if (removals.length == 0 || removals.length > MAX_BATCH_BINS) revert InvalidAmount();
+        for (uint256 index; index < removals.length; ++index) {
+            if (index != 0 && removals[index - 1].binId >= removals[index].binId) revert InvalidBin();
+            (uint256 outcomeAmount, uint256 collateralAmount) = _remove(operationId, removals[index], recipient);
+            totalOutcome += outcomeAmount;
+            totalCollateral += collateralAmount;
+        }
+        if (totalOutcome < minimumTotalOutcome || totalCollateral < minimumTotalCollateral) revert SlippageExceeded();
+        if (totalCollateral != 0) collateralToken.pushExact(recipient, totalCollateral);
+        if (totalOutcome != 0) {
+            redeemedCollateral = IPredictionVaultView(vault).redeem(totalOutcome, 0, recipient);
+        }
     }
 
     function swapExactInput(
@@ -536,9 +572,11 @@ contract DlmmPredictionPool is ReentrancyGuard {
         uint256 shares;
         if (bin.totalShares == 0) {
             if (depositValue <= MINIMUM_BIN_LIQUIDITY) revert InvalidAmount();
-            shares = depositValue - MINIMUM_BIN_LIQUIDITY;
-            sharesOf[addition.binId][LOCKED_LIQUIDITY_ACCOUNT] = MINIMUM_BIN_LIQUIDITY;
-            bin.totalShares = MINIMUM_BIN_LIQUIDITY;
+            // Prediction markets must be able to release every outcome token after
+            // resolution. Locking minimum shares forever would strand outcome
+            // tokens in the pool and permanently consume the global collateral cap.
+            // Keep the minimum initial deposit check, but issue all shares to the LP.
+            shares = depositValue;
         } else {
             shares = FullMath.mulDiv(depositValue, bin.totalShares, beforeValue);
         }

@@ -6,6 +6,11 @@ import {DlmmPredictionPool} from "../src/prediction/DlmmPredictionPool.sol";
 import {ManualResolver} from "../src/prediction/ManualResolver.sol";
 import {MarketFactory} from "../src/prediction/MarketFactory.sol";
 import {PredictionRouter} from "../src/prediction/PredictionRouter.sol";
+import {
+    PredictionPoolDeployer,
+    PredictionRouterDeployer,
+    PredictionVaultDeployer
+} from "../src/prediction/PredictionComponentDeployers.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 
 interface MarketFactoryVm {
@@ -25,8 +30,20 @@ contract MarketFactoryTest {
     function setUp() public {
         collateral = new MockERC20("Global Dollar", "USDG", 6);
         resolver = new ManualResolver(address(this), 24 hours);
+        PredictionVaultDeployer vaultDeployer = new PredictionVaultDeployer();
+        PredictionPoolDeployer poolDeployer = new PredictionPoolDeployer();
+        PredictionRouterDeployer routerDeployer = new PredictionRouterDeployer();
         factory = new MarketFactory(
-            address(collateral), address(resolver), address(this), TREASURY, 2_000, 5_000e6, 15_000e6
+            address(collateral),
+            address(resolver),
+            address(this),
+            TREASURY,
+            2_000,
+            5_000e6,
+            15_000e6,
+            address(vaultDeployer),
+            address(poolDeployer),
+            address(routerDeployer)
         );
         resolver.setRegistrar(address(factory), true);
     }

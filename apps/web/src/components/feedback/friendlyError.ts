@@ -5,6 +5,16 @@ const includesAny = (value: string, patterns: readonly string[]) =>
 export function friendlyErrorMessage(error: string): string {
   const value = error.trim().toUpperCase();
 
+  if (value.includes('RESOLUTION_SAFE_OWNER_REQUIRED')) {
+    return 'This outcome must be approved by a Resolution Safe owner. Connect one of the Safe owner wallets and submit the same outcome and evidence.';
+  }
+  if (value.includes('RESOLUTION_COMMITTEE_REQUIRED')) {
+    return 'This outcome requires Resolution Safe approval. Trading, disputes, finalization, and redemption remain public.';
+  }
+  if (value.includes('PREDICTION_MARKETS_NOT_DEPLOYED')) {
+    return 'Prediction Markets are not active on this network yet.';
+  }
+
   if (value.includes('DEPOSIT_TOO_SMALL')) {
     return 'The deposit is too small for the selected range. Narrow the range or increase the token amount, then review again.';
   }

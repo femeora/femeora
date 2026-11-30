@@ -1,9 +1,9 @@
 'use client';
 
 import { ApiPredictionMarketPreparationSchema } from '@fomeora/types';
-import { keccak256, parseUnits, stringToHex } from 'viem';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { keccak256, parseUnits, stringToHex } from 'viem';
 
 import { friendlyErrorMessage } from '@/components/feedback/friendlyError';
 import { Button } from '@/components/ui/Button';
@@ -32,8 +32,12 @@ export function CreatePredictionMarketForm() {
     feeWindowHours: '72',
   });
   const [busy, setBusy] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const set = (key: keyof typeof form, value: string) => setForm(current => ({ ...current, [key]: value }));
+  const set = (key: keyof typeof form, value: string) => {
+    setReviewing(false);
+    setForm(current => ({ ...current, [key]: value }));
+  };
 
   const execute = async () => {
     if (!wallet.account) return void wallet.connect();
@@ -88,9 +92,21 @@ export function CreatePredictionMarketForm() {
       <div className="mt-6 border border-down/40 bg-down/5 p-4 text-sm leading-relaxed text-muted">
         Market creation is permissionless. The question, source, close time and edge cases must be unambiguous. Creation cannot be edited after confirmation.
       </div>
+      {reviewing ? <div className="mt-5 border border-line bg-panel-2/50 p-4">
+        <div className="flex items-center justify-between gap-4"><p className="t-label text-signal">Mainnet review</p><button type="button" className="text-xs text-muted underline" onClick={() => setReviewing(false)}>Edit</button></div>
+        <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+          <div className="sm:col-span-2"><dt className="t-label text-muted">Question</dt><dd className="mt-1">{form.question.trim()}</dd></div>
+          <div><dt className="t-label text-muted">YES starts at</dt><dd className="mt-1">{form.initialProbability}%</dd></div>
+          <div><dt className="t-label text-muted">Collateral cap</dt><dd className="mt-1">{form.collateralCap} USDG</dd></div>
+          <div><dt className="t-label text-muted">Trading closes</dt><dd className="mt-1">{new Date(form.close).toLocaleString()}</dd></div>
+          <div><dt className="t-label text-muted">Resolution deadline</dt><dd className="mt-1">{new Date(form.resolution).toLocaleString()}</dd></div>
+          <div><dt className="t-label text-muted">Fees</dt><dd className="mt-1">{form.baseFee}% base · up to {form.maxTimeFee}% time fee</dd></div>
+          <div><dt className="t-label text-muted">Wallet cost</dt><dd className="mt-1">Network gas only · no USDG deposit</dd></div>
+        </dl>
+      </div> : null}
       {error ? <p className="mt-4 text-sm text-down">{error}</p> : null}
-      <Button variant="primary" className="mt-5 w-full" disabled={busy || form.question.trim().length < 12 || !form.symbol || !form.source} onClick={() => void execute()}>
-        {busy ? 'Confirming market…' : wallet.account ? 'Review mainnet market' : 'Connect wallet'}
+      <Button variant="primary" className="mt-5 w-full" disabled={busy || form.question.trim().length < 12 || !form.symbol || !form.source} onClick={() => reviewing ? void execute() : wallet.account ? setReviewing(true) : void wallet.connect()}>
+        {busy ? 'Confirming market…' : wallet.account ? reviewing ? 'Create market on mainnet' : 'Review mainnet market' : 'Connect wallet'}
       </Button>
     </div>
   );
