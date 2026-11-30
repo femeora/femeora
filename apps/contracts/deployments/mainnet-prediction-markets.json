@@ -1,0 +1,16 @@
+{
+  "administrator": "0x0Db9C101586D4021983D0C8b356aBAF8C1a7AbFd",
+  "chainId": 4663,
+  "collateral": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+  "deploymentBlock": 26525119,
+  "feeSplitter": "0xa477AC4712C5847218768D42127ac5a8287A7FaD",
+  "governanceSafe": "0x55a91E02f93c56D5ed6E5Af8c7128d4533D9F784",
+  "marketFactory": "0xF5E00d3234B97B48D57564C48FBe97d415278fE7",
+  "network": "mainnet",
+  "poolDeployer": "0x54F0e0E4D06e1aAd9D7Df418bfBC32a6A357889C",
+  "protocolFeeRecipient": "0x3C1a28C0Bbe041B14640d296b1A49e6647b28ce1",
+  "resolver": "0x07C59bb1544420D528debF4a484985927a062Be6",
+  "routerDeployer": "0xed91b35D151eaD1c52D4AEea1125642209DC5545",
+  "treasury": "0x44D204AfC9fC75607721007303D2Ce39417510d9",
+  "vaultDeployer": "0x4b4697e172b4d26be7950720D00e5212761C79aD"
+}
