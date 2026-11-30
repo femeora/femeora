@@ -99,8 +99,24 @@ export const ApiPredictionDepthLevelSchema = z.object({
 });
 
 export const ApiPredictionCandlesSchema = z.object({ data: z.array(ApiPredictionCandleSchema) });
+export const ApiPredictionReferenceCandlesSchema = z.object({
+  token: AddressSchema,
+  symbol: z.string().min(1),
+  metric: z.enum(['price', 'marketCap']),
+  sourceUrl: z.string().url(),
+  sourceType: z.enum(['CHAINLINK', 'GECKOTERMINAL']),
+  stale: z.boolean(),
+  data: z.array(z.object({
+    time: z.string().datetime(),
+    open: DecimalStringSchema,
+    high: DecimalStringSchema,
+    low: DecimalStringSchema,
+    close: DecimalStringSchema,
+  })),
+});
 export const ApiPredictionDepthSchema = z.object({ data: z.array(ApiPredictionDepthLevelSchema) });
 export type ApiPredictionCandle = z.infer<typeof ApiPredictionCandleSchema>;
+export type ApiPredictionReferenceCandles = z.infer<typeof ApiPredictionReferenceCandlesSchema>;
 export type ApiPredictionDepthLevel = z.infer<typeof ApiPredictionDepthLevelSchema>;
 
 export const ApiPredictionAccountSchema = z.object({

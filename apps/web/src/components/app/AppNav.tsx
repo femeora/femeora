@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useEffect, useRef } from 'react';
 
 import { cn } from '@/lib/cn';
 
@@ -42,18 +43,27 @@ export function AppTopNav() {
 
 /** Mobile bottom bar, same destinations with icons and short labels. */
 export function AppBottomNav() {
-  const isActive = useIsActive();
+  const pathname = usePathname();
+  const listRef = useRef<HTMLUListElement>(null);
+  const isActive = (href: string) => pathname.startsWith(href);
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({
+      behavior: 'auto',
+      block: 'nearest',
+      inline: 'center',
+    });
+  }, [pathname]);
   return (
     <nav
       aria-label="App"
-      className="glass-raised fixed inset-x-0 bottom-0 z-40 border-x-0 border-b-0 pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="glass-raised fixed inset-x-0 bottom-0 z-40 overflow-x-auto overscroll-x-contain border-x-0 border-b-0 pb-[env(safe-area-inset-bottom)] [scrollbar-width:none] md:hidden [&::-webkit-scrollbar]:hidden"
     >
-      <ul className="grid grid-cols-[repeat(7,minmax(0,1fr))]">
+      <ul ref={listRef} className="flex min-w-max snap-x snap-proximity px-1 min-[560px]:min-w-full min-[560px]:justify-center">
         {appNav.map(item => {
           const active = isActive(item.href);
           const Icon = item.icon;
           return (
-            <li key={item.href}>
+            <li key={item.href} className="w-[4.25rem] shrink-0 snap-start">
               <Link
                 href={item.href}
                 aria-current={active ? 'page' : undefined}

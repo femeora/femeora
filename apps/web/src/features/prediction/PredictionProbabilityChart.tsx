@@ -14,11 +14,23 @@ import {
   type MouseEventParams,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { tokenColor } from '@/lib/theme';
 
 type ChartMode = 'candles' | 'line';
+
+export interface PredictionChartCandle {
+  time: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: string;
+  trades: number;
+  synthetic: boolean;
+  source: ApiPredictionCandle['source'] | 'reference';
+}
 
 interface Ohlcv {
   open: number;
@@ -27,7 +39,7 @@ interface Ohlcv {
   close: number;
   volume: string;
   trades: number;
-  source: ApiPredictionCandle['source'];
+  source: PredictionChartCandle['source'];
 }
 
 interface PredictionChartHandles {
@@ -42,16 +54,21 @@ export function PredictionProbabilityChart({
   candles,
   mode,
   interval,
+  unit = 'probability',
 }: {
-  candles: readonly ApiPredictionCandle[];
+  candles: readonly PredictionChartCandle[];
   mode: ChartMode;
   interval: string;
+  unit?: 'probability' | 'usd';
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const fittedKey = useRef<string | null>(null);
   const byTime = useRef(new Map<number, Ohlcv>());
   const [handles, setHandles] = useState<PredictionChartHandles | null>(null);
   const [hovered, setHovered] = useState<Ohlcv | null>(null);
+  const formatValue = useCallback((value: number) => unit === 'probability'
+    ? `${value.toFixed(2)}%`
+    : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: value >= 100_000 ? 'compact' : 'standard', maximumFractionDigits: value >= 1 ? 2 : 8 }).format(value), [unit]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -83,7 +100,7 @@ export function PredictionProbabilityChart({
         vertLine: { color: tokenColor('fg', 0.3), style: LineStyle.Dashed, labelBackgroundColor: tokenColor('panel-2') },
         horzLine: { color: tokenColor('fg', 0.3), style: LineStyle.Dashed, labelBackgroundColor: tokenColor('panel-2') },
       },
-      localization: { priceFormatter: (value: number) => `${value.toFixed(2)}%` },
+      localization: { priceFormatter: formatValue },
     });
 
     const candleSeries = chart.addCandlestickSeries({
@@ -94,7 +111,7 @@ export function PredictionProbabilityChart({
       borderVisible: false,
       priceLineColor: tokenColor('signal'),
       priceLineStyle: LineStyle.Dotted,
-      priceFormat: { type: 'custom', formatter: (value: number) => `${value.toFixed(2)}%`, minMove: 0.01 },
+      priceFormat: { type: 'custom', formatter: formatValue, minMove: unit === 'probability' ? 0.01 : 0.00000001 },
     });
     const bootstrapSeries = chart.addLineSeries({
       color: tokenColor('muted', 0.55),
@@ -102,14 +119,14 @@ export function PredictionProbabilityChart({
       lineWidth: 1,
       lastValueVisible: false,
       priceLineVisible: false,
-      priceFormat: { type: 'custom', formatter: (value: number) => `${value.toFixed(2)}%`, minMove: 0.01 },
+      priceFormat: { type: 'custom', formatter: formatValue, minMove: unit === 'probability' ? 0.01 : 0.00000001 },
     });
     const confirmedSeries = chart.addLineSeries({
       color: tokenColor('signal'),
       lineWidth: 2,
       priceLineColor: tokenColor('signal'),
       priceLineStyle: LineStyle.Dotted,
-      priceFormat: { type: 'custom', formatter: (value: number) => `${value.toFixed(2)}%`, minMove: 0.01 },
+      priceFormat: { type: 'custom', formatter: formatValue, minMove: unit === 'probability' ? 0.01 : 0.00000001 },
     });
     const volumeSeries = chart.addHistogramSeries({
       priceScaleId: 'volume',
@@ -130,7 +147,7 @@ export function PredictionProbabilityChart({
       setHandles(null);
       chart.remove();
     };
-  }, []);
+  }, [formatValue, unit]);
 
   useEffect(() => {
     if (!handles) return;
@@ -183,14 +200,14 @@ export function PredictionProbabilityChart({
   return (
     <div className="relative h-72 overflow-hidden border border-line bg-panel-2/30 sm:h-80">
       {latest ? <div className="t-label pointer-events-none absolute left-3 top-2 z-10 flex flex-wrap gap-x-3 bg-panel/80 px-2 py-1 text-muted backdrop-blur-sm">
-        <span>O <span className="text-fg">{latest.open.toFixed(2)}%</span></span>
-        <span>H <span className="text-fg">{latest.high.toFixed(2)}%</span></span>
-        <span>L <span className="text-fg">{latest.low.toFixed(2)}%</span></span>
-        <span>C <span className="text-fg">{latest.close.toFixed(2)}%</span></span>
-        <span>VOL <span className="text-fg">{latest.volume} USDG</span></span>
+        <span>O <span className="text-fg">{formatValue(latest.open)}</span></span>
+        <span>H <span className="text-fg">{formatValue(latest.high)}</span></span>
+        <span>L <span className="text-fg">{formatValue(latest.low)}</span></span>
+        <span>C <span className="text-fg">{formatValue(latest.close)}</span></span>
+        {unit === 'probability' ? <span>VOL <span className="text-fg">{latest.volume} USDG</span></span> : null}
         <span className={latest.source === 'trade' ? 'text-signal' : 'text-faint'}>{latest.source === 'trade' ? 'ON-CHAIN' : latest.source.toUpperCase()}</span>
       </div> : null}
-      <div ref={containerRef} className="h-full w-full font-mono" role="img" aria-label={`Interactive TradingView YES probability ${mode} chart. Drag to pan, scroll or pinch to zoom.`} />
+      <div ref={containerRef} className="h-full w-full font-mono" role="img" aria-label={`Interactive TradingView ${unit === 'probability' ? 'YES probability' : 'reference market'} ${mode} chart. Drag to pan, scroll or pinch to zoom.`} />
       {!candles.length ? <div className="absolute inset-0 grid place-items-center text-sm text-muted">Probability history will appear when market data is available.</div> : null}
     </div>
   );

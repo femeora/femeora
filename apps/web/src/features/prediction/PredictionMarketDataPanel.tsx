@@ -3,24 +3,29 @@
 import {
   ApiPredictionCandlesSchema,
   ApiPredictionDepthSchema,
+  ApiPredictionReferenceCandlesSchema,
   type ApiPredictionCandle,
   type ApiPredictionDepthLevel,
   type ApiPredictionMarket,
+  type ApiPredictionReferenceCandles,
 } from '@fomeora/types';
 import { useEffect, useState } from 'react';
 
 import { CandlestickChart, LineChart } from '@/components/ui/icons';
 import { browserApiRequest } from '@/lib/api/client';
 
-import { PredictionProbabilityChart } from './PredictionProbabilityChart';
+import { PredictionProbabilityChart, type PredictionChartCandle } from './PredictionProbabilityChart';
 
 type Interval = '5m' | '15m' | '1h' | '4h';
 type ChartMode = 'candles' | 'line';
+type ChartSource = 'probability' | 'reference';
 
 export function PredictionMarketDataPanel({ market }: { market: ApiPredictionMarket }) {
   const [interval, setInterval] = useState<Interval>('1h');
   const [chartMode, setChartMode] = useState<ChartMode>('candles');
+  const [chartSource, setChartSource] = useState<ChartSource>('probability');
   const [candles, setCandles] = useState<ApiPredictionCandle[]>([]);
+  const [reference, setReference] = useState<ApiPredictionReferenceCandles | null>(null);
   const [depth, setDepth] = useState<ApiPredictionDepthLevel[]>([]);
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
@@ -32,10 +37,14 @@ export function PredictionMarketDataPanel({ market }: { market: ApiPredictionMar
       return Promise.all([
         browserApiRequest(`/v1/markets/${market.id}/candles?interval=${interval}`, ApiPredictionCandlesSchema),
         browserApiRequest(`/v1/markets/${market.id}/depth`, ApiPredictionDepthSchema),
-      ]).then(([candleResult, depthResult]) => {
+        chartSource === 'reference'
+          ? browserApiRequest(`/v1/markets/${market.id}/reference-candles?interval=${interval}`, ApiPredictionReferenceCandlesSchema)
+          : Promise.resolve(null),
+      ]).then(([candleResult, depthResult, referenceResult]) => {
         if (!active) return;
         setCandles(candleResult.data);
         setDepth(depthResult.data);
+        if (referenceResult) setReference(referenceResult);
       }).catch(() => {
         if (active) setUnavailable(true);
       }).finally(() => {
@@ -55,17 +64,35 @@ export function PredictionMarketDataPanel({ market }: { market: ApiPredictionMar
       window.clearInterval(timer);
       window.removeEventListener('fomeora:prediction-market-updated', handleMarketUpdate);
     };
-  }, [interval, market.id]);
+  }, [chartSource, interval, market.id]);
 
-  const latest = candles.at(-1)?.close ?? market.probabilityBps / 100;
+  const referenceCandles: PredictionChartCandle[] = (reference?.data ?? []).map(candle => ({
+    time: candle.time,
+    open: Number(candle.open),
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+    volume: '0',
+    trades: 0,
+    synthetic: false,
+    source: 'reference',
+  }));
+  const visibleCandles = chartSource === 'reference' ? referenceCandles : candles;
+  const latest = chartSource === 'reference'
+    ? referenceCandles.at(-1)?.close
+    : candles.at(-1)?.close ?? market.probabilityBps / 100;
   const maximumDepth = Math.max(1, ...depth.map(level => Number(level.yes) + Number(level.collateral)));
 
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="glass p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-          <div><h2 className="font-medium">Probability chart</h2><p className="mt-1 t-label text-muted">YES · {latest.toFixed(2)}%</p></div>
+          <div><h2 className="font-medium">{chartSource === 'probability' ? 'Probability chart' : `${reference?.symbol ?? 'Market'} ${reference?.metric === 'marketCap' ? 'market cap' : 'reference price'}`}</h2><p className="mt-1 t-label text-muted">{chartSource === 'probability' ? `YES · ${latest?.toFixed(2) ?? '—'}%` : `${reference?.sourceType === 'GECKOTERMINAL' ? 'GeckoTerminal' : reference?.sourceType ?? 'External market'}${reference?.stale ? ' · delayed' : ''} · resolution reference`}</p></div>
           <div className="flex flex-wrap items-center gap-2">
+            <div className="flex border border-line" aria-label="Chart data source">
+              <button type="button" aria-pressed={chartSource === 'probability'} className={`min-h-9 px-3 t-label ${chartSource === 'probability' ? 'bg-white text-black' : 'text-muted'}`} onClick={() => setChartSource('probability')}>Probability</button>
+              <button type="button" aria-pressed={chartSource === 'reference'} className={`min-h-9 border-l border-line px-3 t-label ${chartSource === 'reference' ? 'bg-white text-black' : 'text-muted'}`} onClick={() => setChartSource('reference')}>Reference</button>
+            </div>
             <div className="flex border border-line" aria-label="Chart style">
               <button type="button" aria-pressed={chartMode === 'candles'} className={`inline-flex min-h-9 items-center gap-2 px-3 t-label ${chartMode === 'candles' ? 'bg-white text-black' : 'text-muted'}`} onClick={() => setChartMode('candles')}><CandlestickChart aria-hidden="true" className="size-4" />Candles</button>
               <button type="button" aria-pressed={chartMode === 'line'} className={`inline-flex min-h-9 items-center gap-2 border-l border-line px-3 t-label ${chartMode === 'line' ? 'bg-white text-black' : 'text-muted'}`} onClick={() => setChartMode('line')}><LineChart aria-hidden="true" className="size-4" />Line</button>
@@ -76,15 +103,16 @@ export function PredictionMarketDataPanel({ market }: { market: ApiPredictionMar
           </div>
         </div>
         <div className="relative mt-4">
-          <PredictionProbabilityChart candles={candles} mode={chartMode} interval={interval} />
+          <PredictionProbabilityChart candles={visibleCandles} mode={chartMode} interval={`${chartSource}:${interval}`} unit={chartSource === 'probability' ? 'probability' : 'usd'} />
           {loading ? <div className="pointer-events-none absolute inset-0 grid place-items-center bg-bg/50 text-sm text-muted">Loading on-chain trades…</div> : null}
           {unavailable ? <div className="absolute inset-x-0 bottom-3 z-10 text-center text-xs text-down">Market data is temporarily unavailable.</div> : null}
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
+        {chartSource === 'probability' && chartMode === 'line' ? <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
           <span className="inline-flex items-center gap-2"><span className="h-px w-5 border-t border-dashed border-muted" />Bootstrap / carried price</span>
           <span className="inline-flex items-center gap-2"><span className="h-0.5 w-5 bg-signal" />Confirmed on-chain history</span>
           <span>Empty intervals keep the last confirmed probability with zero volume.</span>
-        </div>
+        </div> : null}
+        {chartSource === 'reference' && reference ? <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-muted"><span>External OHLC history used as the market resolution reference. Prediction trades are excluded.</span><a href={reference.sourceUrl} target="_blank" rel="noreferrer" className="text-fg underline underline-offset-4">Open source</a></div> : null}
       </div>
       <div className="glass p-5">
         <div className="border-b border-line pb-3"><h2 className="font-medium">Liquidity depth</h2><p className="mt-1 t-label text-muted">Around active probability</p></div>

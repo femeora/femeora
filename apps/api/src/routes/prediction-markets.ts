@@ -198,18 +198,24 @@ interface PredictionCandle {
 const PREDICTION_CANDLE_LIMITS = { '5m': 144, '15m': 96, '1h': 168, '4h': 180 } as const;
 const PREDICTION_CANDLE_SECONDS = { '5m': 300, '15m': 900, '1h': 3_600, '4h': 14_400 } as const;
 
+export function predictionReferenceToken(sourceUrl: string): string | null {
+  return sourceUrl.match(/0x[a-fA-F0-9]{40}/)?.[0]?.toLowerCase() ?? null;
+}
+
 export function fillPredictionCandleGaps(
   input: readonly PredictionCandle[],
   interval: keyof typeof PREDICTION_CANDLE_SECONDS,
-  marketCreatedAt: Date,
+  _marketCreatedAt: Date,
   initialProbability: number,
   now = new Date(),
 ): PredictionCandle[] {
   const seconds = PREDICTION_CANDLE_SECONDS[interval];
   const limit = PREDICTION_CANDLE_LIMITS[interval];
   const current = Math.floor(now.getTime() / 1_000 / seconds) * seconds;
-  const created = Math.floor(marketCreatedAt.getTime() / 1_000 / seconds) * seconds;
-  const start = Math.max(created, current - (limit - 1) * seconds);
+  // Always return the complete display horizon. Buckets before the first real
+  // trade are explicitly marked as bootstrap with zero volume, so a young or
+  // quiet market remains readable without implying fabricated activity.
+  const start = current - (limit - 1) * seconds;
   const byTime = new Map(input.map(candle => [Math.floor(new Date(candle.time).getTime() / 1_000), candle]));
   let close = initialProbability;
   let hasConfirmedTrade = false;
@@ -576,6 +582,75 @@ export async function registerPredictionMarketRoutes(
       yes: formatUnits(bin.outcome, Number(decimals)),
       collateral: formatUnits(bin.collateral, Number(decimals)),
     })) };
+  });
+
+  app.get('/v1/markets/:id/reference-candles', async (request, reply) => {
+    if (!factory) return reply.status(503).send({ error: 'PREDICTION_MARKETS_NOT_DEPLOYED' });
+    const params = z.object({ id: z.coerce.bigint().positive() }).safeParse(request.params);
+    const query = z.object({ interval: z.enum(['5m', '15m', '1h', '4h']).default('1h') }).safeParse(request.query);
+    if (!params.success || !query.success) return reply.status(400).send({ error: 'INVALID_MARKET_REFERENCE_QUERY' });
+    const questions = await questionMap(client, factory, BigInt(deploymentBlock));
+    const market = await marketJson(client, chainId, factory, params.data.id, questions.get(params.data.id.toString()) ?? `Market #${params.data.id}`);
+    const token = market.resolutionSource ? predictionReferenceToken(market.resolutionSource) : null;
+    if (!token || !market.resolutionSource) return reply.status(404).send({ error: 'PREDICTION_REFERENCE_TOKEN_UNAVAILABLE' });
+    const pool = await prisma.pool.findFirst({
+      where: {
+        chainId,
+        canonical: true,
+        visible: true,
+        OR: [{ tokenX: token }, { tokenY: token }],
+        referenceCandles: { some: { interval: query.data.interval } },
+      },
+      orderBy: { createdBlock: 'desc' },
+      select: { id: true },
+    });
+    if (!pool) return reply.status(404).send({ error: 'PREDICTION_REFERENCE_HISTORY_UNAVAILABLE' });
+    const [candles, asset] = await Promise.all([
+      prisma.referenceCandle.findMany({
+        where: { poolId: pool.id, interval: query.data.interval },
+        orderBy: { bucketStart: 'desc' },
+        take: PREDICTION_CANDLE_LIMITS[query.data.interval],
+      }),
+      prisma.assetCatalog.findUnique({
+        where: { chainId_address: { chainId, address: token } },
+        select: { symbol: true, decimals: true, totalSupplyRaw: true },
+      }),
+    ]);
+    if (!candles.length) return reply.status(404).send({ error: 'PREDICTION_REFERENCE_HISTORY_UNAVAILABLE' });
+    const wantsMarketCap = /market\s*cap|mcap|fdv/i.test(market.question);
+    let marketCap = wantsMarketCap && asset?.totalSupplyRaw !== null && asset?.totalSupplyRaw !== undefined;
+    let supply = marketCap && asset?.totalSupplyRaw
+      ? Number(asset.totalSupplyRaw.toString()) / (10 ** asset.decimals)
+      : 1;
+    if (wantsMarketCap && !marketCap) {
+      try {
+        const [totalSupply, decimals] = await Promise.all([
+          client.readContract({ address: getAddress(token), abi: erc20Abi, functionName: 'totalSupply' }),
+          client.readContract({ address: getAddress(token), abi: erc20Abi, functionName: 'decimals' }),
+        ]);
+        supply = Number(formatUnits(totalSupply, decimals));
+        marketCap = Number.isFinite(supply) && supply > 0;
+      } catch {
+        marketCap = false;
+      }
+    }
+    const scale = (value: { toString(): string }) => (Number(value.toString()) * supply).toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 18 });
+    const latest = candles[0]!;
+    return {
+      token,
+      symbol: asset?.symbol ?? market.symbol ?? 'TOKEN',
+      metric: marketCap ? 'marketCap' as const : 'price' as const,
+      sourceUrl: market.resolutionSource,
+      sourceType: latest.sourceType as 'CHAINLINK' | 'GECKOTERMINAL',
+      stale: latest.stale,
+      data: candles.reverse().map(candle => ({
+        time: candle.bucketStart.toISOString(),
+        open: scale(candle.open),
+        high: scale(candle.high),
+        low: scale(candle.low),
+        close: scale(candle.close),
+      })),
+    };
   });
 
   app.post('/v1/markets/prepare', async (request, reply) => {

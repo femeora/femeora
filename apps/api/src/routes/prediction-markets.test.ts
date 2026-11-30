@@ -6,8 +6,17 @@ import {
   fillPredictionCandleGaps,
   predictionLiquidityMintsShares,
   predictionLiquidityValue,
+  predictionReferenceToken,
   prevalidatedSafeSignatures,
 } from './prediction-markets.js';
+
+test('extracts a reference token from a GMGN market URL', () => {
+  assert.equal(
+    predictionReferenceToken('https://gmgn.ai/robinhood/token/0x6f6a3a9b30f783ef9f9f8651e49b797b8c2aa117'),
+    '0x6f6a3a9b30f783ef9f9f8651e49b797b8c2aa117',
+  );
+  assert.equal(predictionReferenceToken('https://example.com/result'), null);
+});
 
 test('bootstraps prediction history and carries confirmed probability with zero volume', () => {
   const candles = fillPredictionCandleGaps([{
@@ -22,7 +31,8 @@ test('bootstraps prediction history and carries confirmed probability with zero 
     source: 'trade',
   }], '1h', new Date('2026-11-30T08:30:00.000Z'), 50, new Date('2026-11-30T12:15:00.000Z'));
 
-  assert.deepEqual(candles.map(candle => [candle.time, candle.close, candle.volume, candle.source]), [
+  assert.equal(candles.length, 168);
+  assert.deepEqual(candles.slice(-5).map(candle => [candle.time, candle.close, candle.volume, candle.source]), [
     ['2026-11-30T08:00:00.000Z', 50, '0', 'bootstrap'],
     ['2026-11-30T09:00:00.000Z', 50, '0', 'bootstrap'],
     ['2026-11-30T10:00:00.000Z', 52, '0.01', 'trade'],
