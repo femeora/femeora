@@ -90,6 +90,11 @@ const apiSchema = commonSchema
     GRADUATOR_ADDRESS: optionalAddress,
     LAUNCHPAD_REVENUE_VAULT_FACTORY_ADDRESS: optionalAddress,
     FEM_BUYBACK_BURNER_ADDRESS: optionalAddress,
+    PREDICTION_MARKET_FACTORY_ADDRESS: optionalAddress,
+    PREDICTION_MARKET_FACTORY_DEPLOYMENT_BLOCK: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().nonnegative().optional()
+    ),
     LAUNCH_IDENTITY_SIGNER_PRIVATE_KEY: z.preprocess(
       emptyToUndefined,
       z

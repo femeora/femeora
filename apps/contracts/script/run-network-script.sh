@@ -4,10 +4,10 @@ set -euo pipefail
 network="${1:-}"
 operation="${2:-}"
 if [[ "$network" != "testnet" && "$network" != "mainnet" ]]; then
-  echo "usage: ./script/run-network-script.sh <testnet|mainnet> <deploy|safe|timelock|prepare-handover|verify-handover|prepare-accounting|prepare-accounting-schedule|create-initial-pool|prepare-swap-migration|prepare-swap-migration-schedule|verify-swap-migration|prepare-tail-fee-migration|prepare-tail-fee-schedule|verify-tail-fee-migration|prepare-launchpad-shares|prepare-launchpad-shares-schedule|verify-launchpad-shares|deploy-fem-buyback|prepare-fem-buyback-schedule|verify-fem-buyback>" >&2
+  echo "usage: ./script/run-network-script.sh <testnet|mainnet> <deploy|safe|timelock|prepare-handover|verify-handover|prepare-accounting|prepare-accounting-schedule|create-initial-pool|prepare-swap-migration|prepare-swap-migration-schedule|verify-swap-migration|prepare-tail-fee-migration|prepare-tail-fee-schedule|verify-tail-fee-migration|prepare-launchpad-shares|prepare-launchpad-shares-schedule|verify-launchpad-shares|deploy-fem-buyback|prepare-fem-buyback-schedule|verify-fem-buyback|deploy-prediction-markets|verify-prediction-markets>" >&2
   exit 1
 fi
-if [[ "$operation" != "deploy" && "$operation" != "safe" && "$operation" != "timelock" && "$operation" != "prepare-handover" && "$operation" != "verify-handover" && "$operation" != "prepare-accounting" && "$operation" != "prepare-accounting-schedule" && "$operation" != "create-initial-pool" && "$operation" != "prepare-swap-migration" && "$operation" != "prepare-swap-migration-schedule" && "$operation" != "verify-swap-migration" && "$operation" != "prepare-tail-fee-migration" && "$operation" != "prepare-tail-fee-schedule" && "$operation" != "verify-tail-fee-migration" && "$operation" != "prepare-launchpad-shares" && "$operation" != "prepare-launchpad-shares-schedule" && "$operation" != "verify-launchpad-shares" && "$operation" != "deploy-fem-buyback" && "$operation" != "prepare-fem-buyback-schedule" && "$operation" != "verify-fem-buyback" ]]; then
+if [[ "$operation" != "deploy" && "$operation" != "safe" && "$operation" != "timelock" && "$operation" != "prepare-handover" && "$operation" != "verify-handover" && "$operation" != "prepare-accounting" && "$operation" != "prepare-accounting-schedule" && "$operation" != "create-initial-pool" && "$operation" != "prepare-swap-migration" && "$operation" != "prepare-swap-migration-schedule" && "$operation" != "verify-swap-migration" && "$operation" != "prepare-tail-fee-migration" && "$operation" != "prepare-tail-fee-schedule" && "$operation" != "verify-tail-fee-migration" && "$operation" != "prepare-launchpad-shares" && "$operation" != "prepare-launchpad-shares-schedule" && "$operation" != "verify-launchpad-shares" && "$operation" != "deploy-fem-buyback" && "$operation" != "prepare-fem-buyback-schedule" && "$operation" != "verify-fem-buyback" && "$operation" != "deploy-prediction-markets" && "$operation" != "verify-prediction-markets" ]]; then
   echo "unsupported deployment operation" >&2
   exit 1
 fi
@@ -105,5 +105,13 @@ case "$operation" in
   verify-fem-buyback)
     [[ "$network" == "mainnet" ]] || { echo "FEM buyback verification is mainnet-only" >&2; exit 1; }
     forge script script/VerifyFemBuyback.s.sol:VerifyFemBuyback
+    ;;
+  deploy-prediction-markets)
+    [[ "$network" == "mainnet" ]] || { echo "prediction deployment is mainnet-only" >&2; exit 1; }
+    WRITE_PREDICTION_MANIFEST=true forge script script/PreparePredictionMarketDeployment.s.sol:PreparePredictionMarketDeployment --sender "$DEPLOYER_ADDRESS" --broadcast
+    ;;
+  verify-prediction-markets)
+    [[ "$network" == "mainnet" ]] || { echo "prediction verification is mainnet-only" >&2; exit 1; }
+    forge script script/VerifyPredictionMarketDeployment.s.sol:VerifyPredictionMarketDeployment
     ;;
 esac

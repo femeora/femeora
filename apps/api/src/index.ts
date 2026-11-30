@@ -21,6 +21,7 @@ import { registerLaunchRoutes } from './routes/launches.js';
 import { registerLaunchpadShareRoutes } from './routes/launchpad-shares.js';
 import { registerPoolCreationRoutes } from './routes/pool-creation.js';
 import { registerPoolRoutes } from './routes/pools.js';
+import { registerPredictionMarketRoutes } from './routes/prediction-markets.js';
 import { registerPositionActionRoutes } from './routes/position-actions.js';
 import { registerPositionCreateRoutes } from './routes/position-create.js';
 import { registerPositionRoutes } from './routes/positions.js';
@@ -199,6 +200,13 @@ export async function createServer(environment = loadApiEnvironment()) {
     environment.LAUNCHPAD_REVENUE_VAULT_FACTORY_ADDRESS as Address | undefined
   );
   await registerPoolRoutes(app, environment.CHAIN_ID);
+  await registerPredictionMarketRoutes(
+    app,
+    environment.CHAIN_ID,
+    chainClient,
+    environment.PREDICTION_MARKET_FACTORY_ADDRESS as Address | undefined,
+    environment.PREDICTION_MARKET_FACTORY_DEPLOYMENT_BLOCK
+  );
   await registerPoolCreationRoutes(app, environment.CHAIN_ID, chainClient);
   await registerPositionRoutes(app, environment.CHAIN_ID);
   await registerPositionCreateRoutes(app, environment.CHAIN_ID, chainClient);

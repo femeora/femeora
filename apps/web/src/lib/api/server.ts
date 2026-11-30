@@ -9,6 +9,8 @@ import {
   ApiLpSchema,
   ApiLaunchpadDetailSchema,
   ApiLaunchpadSchema,
+  ApiPredictionMarketListSchema,
+  ApiPredictionMarketSchema,
   ApiLaunchSchema,
   ApiPoolDetailSchema,
   ApiPoolAssetListSchema,
@@ -140,3 +142,8 @@ export const getLaunches = (launchpad?: string) =>
 
 export const getLaunch = (token: string) =>
   request(`/v1/launches/${encodeURIComponent(token)}`, ApiLaunchDetailSchema);
+
+export const getPredictionMarkets = () => request('/v1/markets', ApiPredictionMarketListSchema);
+
+export const getPredictionMarket = (id: string) =>
+  request(`/v1/markets/${encodeURIComponent(id)}`, ApiPredictionMarketSchema);

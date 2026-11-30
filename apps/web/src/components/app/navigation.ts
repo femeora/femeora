@@ -2,6 +2,7 @@ import {
   BookOpen,
   CandlestickChart,
   Flame,
+  Eye,
   LayoutList,
   Rocket,
   Trophy,
@@ -21,6 +22,7 @@ export interface AppNavItem {
 export const appNav: readonly AppNavItem[] = [
   { label: 'Feed', shortLabel: 'Feed', href: '/feed', icon: LayoutList },
   { label: 'Pools', shortLabel: 'Pools', href: '/pools', icon: CandlestickChart },
+  { label: 'Markets', shortLabel: 'Markets', href: '/markets', icon: Eye },
   { label: 'Launch', shortLabel: 'Launch', href: '/launchpads', icon: Rocket },
   { label: 'Leaderboard', shortLabel: 'Ranks', href: '/leaderboard', icon: Trophy },
   { label: 'Portfolio', shortLabel: 'Wallet', href: '/portfolio', icon: Wallet },

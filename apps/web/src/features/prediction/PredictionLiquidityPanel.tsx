@@ -1,0 +1,64 @@
+'use client';
+
+import { ApiPredictionActionPreparationSchema, type ApiPredictionMarket } from '@fomeora/types';
+import { useState } from 'react';
+
+import { friendlyErrorMessage } from '@/components/feedback/friendlyError';
+import { Button } from '@/components/ui/Button';
+import { sendPreparedTransaction, waitForWalletReceipt } from '@/features/wallet/adapter';
+import { useWallet } from '@/features/wallet/store';
+import { browserApiRequest } from '@/lib/api/client';
+
+export function PredictionLiquidityPanel({ market }: { market: ApiPredictionMarket }) {
+  const wallet = useWallet();
+  const [action, setAction] = useState<'add' | 'remove'>('add');
+  const [lowerBin, setLowerBin] = useState(Math.max(1, market.activeBin - 5));
+  const [upperBin, setUpperBin] = useState(Math.min(99, market.activeBin + 5));
+  const [outcomeAmount, setOutcomeAmount] = useState('10');
+  const [collateralAmount, setCollateralAmount] = useState('10');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const execute = async () => {
+    if (!wallet.account) return void wallet.connect();
+    if (wallet.config && wallet.chainId !== wallet.config.chainId) return void wallet.switchNetwork();
+    setBusy(true);
+    setMessage(null);
+    try {
+      const prepared = await browserApiRequest(`/v1/markets/${market.id}/liquidity/prepare`, ApiPredictionActionPreparationSchema, {
+        method: 'POST',
+        body: { walletAddress: wallet.account, action, lowerBin, upperBin, outcomeAmount, collateralAmount },
+      });
+      for (const approval of prepared.approvals ?? []) {
+        const hash = await sendPreparedTransaction(approval, wallet.account);
+        const receipt = await waitForWalletReceipt(hash);
+        if (receipt.status !== 'success') throw new Error('TOKEN_APPROVAL_FAILED');
+      }
+      const hash = await sendPreparedTransaction(prepared.transaction, wallet.account);
+      const receipt = await waitForWalletReceipt(hash);
+      if (receipt.status !== 'success') throw new Error('PREDICTION_LIQUIDITY_ACTION_FAILED');
+      setMessage(`Confirmed · ${hash.slice(0, 10)}…`);
+    } catch (cause) {
+      setMessage(friendlyErrorMessage(cause instanceof Error ? cause.message : 'PREDICTION_LIQUIDITY_ACTION_FAILED'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="glass p-5">
+      <div className="flex items-center justify-between gap-4 border-b border-line pb-3">
+        <h2 className="font-medium">Provide liquidity</h2>
+        <div className="flex gap-3 text-sm"><button type="button" className={action === 'add' ? 'text-signal' : 'text-muted'} onClick={() => setAction('add')}>Add</button><button type="button" className={action === 'remove' ? 'text-signal' : 'text-muted'} onClick={() => setAction('remove')}>Remove</button></div>
+      </div>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <label><span className="t-label text-muted">Lower probability · %</span><input className="glass-control mt-2 min-h-11 w-full px-3" type="number" min="1" max="99" value={lowerBin} onChange={e => setLowerBin(Number(e.target.value))} /></label>
+        <label><span className="t-label text-muted">Upper probability · %</span><input className="glass-control mt-2 min-h-11 w-full px-3" type="number" min="1" max="99" value={upperBin} onChange={e => setUpperBin(Number(e.target.value))} /></label>
+        {action === 'add' ? <><label><span className="t-label text-muted">YES amount</span><input className="glass-control mt-2 min-h-11 w-full px-3" inputMode="decimal" value={outcomeAmount} onChange={e => setOutcomeAmount(e.target.value)} /></label><label><span className="t-label text-muted">USDG amount</span><input className="glass-control mt-2 min-h-11 w-full px-3" inputMode="decimal" value={collateralAmount} onChange={e => setCollateralAmount(e.target.value)} /></label></> : null}
+      </div>
+      <p className="mt-4 border border-down/40 bg-down/5 p-3 text-xs leading-relaxed text-muted">Prediction LPs can finish entirely on the losing side. If YES resolves at 100%, YES asks sold below settlement and the difference is not recoverable.</p>
+      {message ? <p className="mt-3 text-sm text-muted">{message}</p> : null}
+      <Button className="mt-4 w-full" variant="primary" disabled={busy || lowerBin > upperBin} onClick={() => void execute()}>{busy ? 'Confirming…' : wallet.account ? `${action === 'add' ? 'Review liquidity' : 'Remove full range'}` : 'Connect wallet'}</Button>
+    </div>
+  );
+}
