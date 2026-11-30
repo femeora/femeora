@@ -26,6 +26,7 @@ const poolAbi = parseAbi([
   'function quoteExactInput(bool collateralToOutcome,uint256 amountIn,uint16 maximumBinCrossings) view returns (uint256 amountOut,uint16 binsConsumed)',
   'function quoteExactOutput(bool collateralToOutcome,uint256 amountOut,uint16 maximumBinCrossings) view returns (uint256 amountIn,uint16 binsConsumed)',
   'function sharesOf(uint16,address) view returns (uint256)',
+  'function binState(uint16 binId) view returns (uint128 outcomeReserve,uint128 collateralReserve,uint256 totalShares,uint256 priceX18)',
   'function addLiquidityBatch(bytes32 operationId,(uint16 binId,uint256 outcomeAmount,uint256 collateralAmount,uint256 minimumShares)[] additions,uint16 expectedActiveBin,address recipient,uint256 deadline) returns (uint256 totalOutcome,uint256 totalCollateral)',
   'function removeLiquidityBatch(bytes32 operationId,(uint16 binId,uint256 shares,uint256 minimumOutcome,uint256 minimumCollateral)[] removals,uint256 minimumTotalOutcome,uint256 minimumTotalCollateral,address recipient,uint256 deadline) returns (uint256 totalOutcome,uint256 totalCollateral)',
   'function removeAndRedeemBatch(bytes32 operationId,(uint16 binId,uint256 shares,uint256 minimumOutcome,uint256 minimumCollateral)[] removals,uint256 minimumTotalOutcome,uint256 minimumTotalCollateral,address recipient,uint256 deadline) returns (uint256 totalOutcome,uint256 totalCollateral,uint256 redeemedCollateral)',
@@ -145,6 +146,39 @@ export function allocateExact(total: bigint, count: number, index: number): bigi
   if (count <= 0 || index < 0 || index >= count) return 0n;
   const divisor = BigInt(count);
   return total / divisor + (BigInt(index) < total % divisor ? 1n : 0n);
+}
+
+const PREDICTION_MINIMUM_BIN_LIQUIDITY = 1_000n;
+const X18 = 1_000_000_000_000_000_000n;
+
+export function predictionLiquidityValue(
+  outcomeAmount: bigint,
+  collateralAmount: bigint,
+  priceX18: bigint,
+): bigint {
+  return collateralAmount + (outcomeAmount * priceX18) / X18;
+}
+
+export function predictionLiquidityMintsShares(input: {
+  outcomeAmount: bigint;
+  collateralAmount: bigint;
+  outcomeReserve: bigint;
+  collateralReserve: bigint;
+  totalShares: bigint;
+  priceX18: bigint;
+}): boolean {
+  const depositValue = predictionLiquidityValue(
+    input.outcomeAmount,
+    input.collateralAmount,
+    input.priceX18,
+  );
+  if (input.totalShares === 0n) return depositValue > PREDICTION_MINIMUM_BIN_LIQUIDITY;
+  const beforeValue = predictionLiquidityValue(
+    input.outcomeReserve,
+    input.collateralReserve,
+    input.priceX18,
+  );
+  return beforeValue !== 0n && (depositValue * input.totalShares) / beforeValue !== 0n;
 }
 
 async function prepareSafeResolution(
@@ -457,7 +491,7 @@ export async function registerPredictionMarketRoutes(
     const from = Math.max(1, market.activeBin - 16);
     const to = Math.min(maximumBin, market.activeBin + 16);
     const bins = await Promise.all(Array.from({ length: to - from + 1 }, (_, offset) => from + offset).map(async binId => {
-      const state = await client.readContract({ address: market.pool, abi: [...poolAbi, parseAbiItem('function binState(uint16 binId) view returns (uint128 outcomeReserve,uint128 collateralReserve,uint256 totalShares,uint256 priceX18)')], functionName: 'binState', args: [binId] });
+      const state = await client.readContract({ address: market.pool, abi: poolAbi, functionName: 'binState', args: [binId] });
       return { binId, outcome: state[0], collateral: state[1] };
     }));
     const decimals = await client.readContract({ address: factory, abi: factoryAbi, functionName: 'collateralDecimals' });
@@ -665,6 +699,29 @@ export async function registerPredictionMarketRoutes(
           : 0n;
         return { binId, outcomeAmount, collateralAmount, minimumShares: 0n };
       }).filter(item => item.outcomeAmount !== 0n || item.collateralAmount !== 0n);
+      const binStates = await Promise.all(additions.map(item => client.readContract({
+        address: market.pool,
+        abi: poolAbi,
+        functionName: 'binState',
+        args: [item.binId],
+      })));
+      const undersizedIndex = additions.findIndex((item, index) => {
+        const state = binStates[index]!;
+        return !predictionLiquidityMintsShares({
+          outcomeAmount: item.outcomeAmount,
+          collateralAmount: item.collateralAmount,
+          outcomeReserve: state[0],
+          collateralReserve: state[1],
+          totalShares: state[2],
+          priceX18: state[3],
+        });
+      });
+      if (undersizedIndex !== -1) {
+        return reply.status(400).send({
+          error: 'PREDICTION_LIQUIDITY_PER_BIN_TOO_SMALL',
+          binId: additions[undersizedIndex]!.binId,
+        });
+      }
       const approve = async (token: Address, needed: bigint) => {
         if (needed === 0n) return;
         const allowance = await client.readContract({ address: token, abi: erc20Abi, functionName: 'allowance', args: [body.data.walletAddress, positionManager] });

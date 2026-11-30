@@ -20,8 +20,8 @@ export function PredictionLiquidityPanel({ market, embedded = false }: { market:
   const [action, setAction] = useState<'add' | 'remove'>('add');
   const [lowerBin, setLowerBin] = useState(String(Math.max(1, market.activeBin - 5)));
   const [upperBin, setUpperBin] = useState(String(Math.min(99, market.activeBin + 5)));
-  const [outcomeAmount, setOutcomeAmount] = useState('10');
-  const [collateralAmount, setCollateralAmount] = useState('10');
+  const [outcomeAmount, setOutcomeAmount] = useState('');
+  const [collateralAmount, setCollateralAmount] = useState('');
   const [positionId, setPositionId] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -50,10 +50,14 @@ export function PredictionLiquidityPanel({ market, embedded = false }: { market:
         method: 'POST',
         body: { walletAddress: wallet.account, action, lowerBin: parsedLowerBin, upperBin: parsedUpperBin, outcomeAmount, collateralAmount, ...(action === 'remove' ? { positionId } : {}) },
       });
-      for (const approval of prepared.approvals ?? []) {
+      for (const [index, approval] of (prepared.approvals ?? []).entries()) {
+        setMessage(`Confirm token approval ${index + 1} of ${prepared.approvals.length} in your wallet.`);
         const hash = await sendPreparedTransaction(approval, wallet.account);
         const receipt = await waitForWalletReceipt(hash);
         if (receipt.status !== 'success') throw new Error('TOKEN_APPROVAL_FAILED');
+      }
+      if (prepared.approvals.length) {
+        setMessage('Token approvals confirmed. Confirm the liquidity position in your wallet.');
       }
       const hash = await sendPreparedTransaction(prepared.transaction, wallet.account);
       const receipt = await waitForWalletReceipt(hash);
@@ -64,6 +68,8 @@ export function PredictionLiquidityPanel({ market, embedded = false }: { market:
         ...(wallet.config ? { explorerUrl: wallet.config.explorerUrl } : {}),
       });
       await mutate(['fomeora-api', `/v1/markets/${market.id}/accounts/${wallet.account}`]);
+      await mutate(['fomeora-api', `/v1/markets/${market.id}/positions/${wallet.account}`]);
+      window.dispatchEvent(new CustomEvent('fomeora:prediction-market-updated', { detail: { marketId: market.id } }));
       router.refresh();
     } catch (cause) {
       setMessage(friendlyErrorMessage(cause instanceof Error ? cause.message : 'PREDICTION_LIQUIDITY_ACTION_FAILED'));
@@ -85,7 +91,7 @@ export function PredictionLiquidityPanel({ market, embedded = false }: { market:
       </div>
       <p className="mt-4 border border-down/40 bg-down/5 p-3 text-xs leading-relaxed text-muted">Prediction LPs can finish entirely on the losing side. If YES resolves at 100%, YES asks sold below settlement and the difference is not recoverable.</p>
       {message ? <p className="mt-3 text-sm text-muted">{message}</p> : null}
-      <Button className="mt-4 w-full" variant="primary" disabled={busy || !lowerBin || !upperBin || Number(lowerBin) > Number(upperBin) || (action === 'remove' && !positionId)} onClick={() => void execute()}>{busy ? 'Confirming…' : wallet.account ? `${action === 'add' ? 'Review liquidity' : market.state === 'resolved' ? 'Remove & redeem' : 'Remove full range'}` : 'Connect wallet'}</Button>
+      <Button className="mt-4 w-full" variant="primary" disabled={busy || !lowerBin || !upperBin || Number(lowerBin) > Number(upperBin) || (action === 'add' && (!outcomeAmount || !collateralAmount)) || (action === 'remove' && !positionId)} onClick={() => void execute()}>{busy ? 'Confirming…' : wallet.account ? `${action === 'add' ? 'Review liquidity' : market.state === 'resolved' ? 'Remove & redeem' : 'Remove full range'}` : 'Connect wallet'}</Button>
     </div>
   );
 }

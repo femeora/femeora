@@ -40,7 +40,16 @@ export function PredictionMarketDataPanel({ market }: { market: ApiPredictionMar
     setLoading(true);
     void load();
     const timer = window.setInterval(() => void load(), 15_000);
-    return () => { active = false; window.clearInterval(timer); };
+    const handleMarketUpdate = (event: Event) => {
+      const detail = (event as CustomEvent<{ marketId?: string }>).detail;
+      if (detail?.marketId === market.id) void load();
+    };
+    window.addEventListener('fomeora:prediction-market-updated', handleMarketUpdate);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('fomeora:prediction-market-updated', handleMarketUpdate);
+    };
   }, [interval, market.id]);
 
   const points = useMemo(() => {

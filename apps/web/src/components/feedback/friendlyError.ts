@@ -14,6 +14,9 @@ export function friendlyErrorMessage(error: string): string {
   if (value.includes('PREDICTION_MARKETS_NOT_DEPLOYED')) {
     return 'Prediction Markets are not active on this network yet.';
   }
+  if (value.includes('PREDICTION_LIQUIDITY_PER_BIN_TOO_SMALL')) {
+    return 'The amount is too small for this probability range. Narrow the range or increase both liquidity amounts, then review again.';
+  }
 
   if (value.includes('DEPOSIT_TOO_SMALL')) {
     return 'The deposit is too small for the selected range. Narrow the range or increase the token amount, then review again.';
