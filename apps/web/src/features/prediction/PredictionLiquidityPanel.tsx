@@ -18,8 +18,8 @@ export function PredictionLiquidityPanel({ market, embedded = false }: { market:
   const router = useRouter();
   const { mutate } = useSWRConfig();
   const [action, setAction] = useState<'add' | 'remove'>('add');
-  const [lowerBin, setLowerBin] = useState(Math.max(1, market.activeBin - 5));
-  const [upperBin, setUpperBin] = useState(Math.min(99, market.activeBin + 5));
+  const [lowerBin, setLowerBin] = useState(String(Math.max(1, market.activeBin - 5)));
+  const [upperBin, setUpperBin] = useState(String(Math.min(99, market.activeBin + 5)));
   const [outcomeAmount, setOutcomeAmount] = useState('10');
   const [collateralAmount, setCollateralAmount] = useState('10');
   const [positionId, setPositionId] = useState('');
@@ -29,12 +29,26 @@ export function PredictionLiquidityPanel({ market, embedded = false }: { market:
   const execute = async () => {
     if (!wallet.account) return void wallet.connect();
     if (wallet.config && wallet.chainId !== wallet.config.chainId) return void wallet.switchNetwork();
+    const parsedLowerBin = Number(lowerBin);
+    const parsedUpperBin = Number(upperBin);
+    if (
+      lowerBin === ''
+      || upperBin === ''
+      || !Number.isInteger(parsedLowerBin)
+      || !Number.isInteger(parsedUpperBin)
+      || parsedLowerBin < 1
+      || parsedUpperBin > 99
+      || parsedLowerBin > parsedUpperBin
+    ) {
+      setMessage('Enter a valid probability range between 1% and 99%.');
+      return;
+    }
     setBusy(true);
     setMessage(null);
     try {
       const prepared = await browserApiRequest(`/v1/markets/${market.id}/liquidity/prepare`, ApiPredictionActionPreparationSchema, {
         method: 'POST',
-        body: { walletAddress: wallet.account, action, lowerBin, upperBin, outcomeAmount, collateralAmount, ...(action === 'remove' ? { positionId } : {}) },
+        body: { walletAddress: wallet.account, action, lowerBin: parsedLowerBin, upperBin: parsedUpperBin, outcomeAmount, collateralAmount, ...(action === 'remove' ? { positionId } : {}) },
       });
       for (const approval of prepared.approvals ?? []) {
         const hash = await sendPreparedTransaction(approval, wallet.account);
@@ -65,13 +79,13 @@ export function PredictionLiquidityPanel({ market, embedded = false }: { market:
         <div className="flex gap-3 text-sm"><button type="button" className={action === 'add' ? 'text-signal' : 'text-muted'} onClick={() => setAction('add')}>Add</button><button type="button" className={action === 'remove' ? 'text-signal' : 'text-muted'} onClick={() => setAction('remove')}>Remove</button></div>
       </div>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <label><span className="t-label text-muted">Lower probability · %</span><input className="glass-control mt-2 min-h-11 w-full px-3" type="number" min="1" max="99" value={lowerBin} onChange={e => setLowerBin(Number(e.target.value))} /></label>
-        <label><span className="t-label text-muted">Upper probability · %</span><input className="glass-control mt-2 min-h-11 w-full px-3" type="number" min="1" max="99" value={upperBin} onChange={e => setUpperBin(Number(e.target.value))} /></label>
+        <label><span className="t-label text-muted">Lower probability · %</span><input className="glass-control mt-2 min-h-11 w-full px-3" type="number" min="1" max="99" value={lowerBin} onChange={e => setLowerBin(e.target.value)} /></label>
+        <label><span className="t-label text-muted">Upper probability · %</span><input className="glass-control mt-2 min-h-11 w-full px-3" type="number" min="1" max="99" value={upperBin} onChange={e => setUpperBin(e.target.value)} /></label>
         {action === 'add' ? <><label><span className="t-label text-muted">YES amount</span><input className="glass-control mt-2 min-h-11 w-full px-3" inputMode="decimal" value={outcomeAmount} onChange={e => setOutcomeAmount(e.target.value)} /></label><label><span className="t-label text-muted">USDG amount</span><input className="glass-control mt-2 min-h-11 w-full px-3" inputMode="decimal" value={collateralAmount} onChange={e => setCollateralAmount(e.target.value)} /></label></> : <label className="sm:col-span-2"><span className="t-label text-muted">Position ID</span><input className="glass-control mt-2 min-h-11 w-full px-3" inputMode="numeric" value={positionId} onChange={e => setPositionId(e.target.value.replace(/\D/g, ''))} placeholder="Select a position from the Positions tab" /></label>}
       </div>
       <p className="mt-4 border border-down/40 bg-down/5 p-3 text-xs leading-relaxed text-muted">Prediction LPs can finish entirely on the losing side. If YES resolves at 100%, YES asks sold below settlement and the difference is not recoverable.</p>
       {message ? <p className="mt-3 text-sm text-muted">{message}</p> : null}
-      <Button className="mt-4 w-full" variant="primary" disabled={busy || lowerBin > upperBin || (action === 'remove' && !positionId)} onClick={() => void execute()}>{busy ? 'Confirming…' : wallet.account ? `${action === 'add' ? 'Review liquidity' : market.state === 'resolved' ? 'Remove & redeem' : 'Remove full range'}` : 'Connect wallet'}</Button>
+      <Button className="mt-4 w-full" variant="primary" disabled={busy || !lowerBin || !upperBin || Number(lowerBin) > Number(upperBin) || (action === 'remove' && !positionId)} onClick={() => void execute()}>{busy ? 'Confirming…' : wallet.account ? `${action === 'add' ? 'Review liquidity' : market.state === 'resolved' ? 'Remove & redeem' : 'Remove full range'}` : 'Connect wallet'}</Button>
     </div>
   );
 }
