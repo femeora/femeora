@@ -24,18 +24,22 @@ export function PredictionTradePanel({ market, embedded = false, initialSide = '
   const [busy, setBusy] = useState(false);
   const [prepared, setPrepared] = useState<ApiPredictionTradePreparation | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+
+  const requestPreparation = () => browserApiRequest(
+    `/v1/markets/${market.id}/trades/prepare`,
+    ApiPredictionTradePreparationSchema,
+    { method: 'POST', body: { walletAddress: wallet.account, side, amount, slippageBps: 100 } }
+  );
 
   const prepare = async () => {
     if (!wallet.account) return void wallet.connect();
     if (wallet.config && wallet.chainId !== wallet.config.chainId) return void wallet.switchNetwork();
     setBusy(true);
     setError(null);
+    setStatus(null);
     try {
-      const result = await browserApiRequest(
-        `/v1/markets/${market.id}/trades/prepare`,
-        ApiPredictionTradePreparationSchema,
-        { method: 'POST', body: { walletAddress: wallet.account, side, amount, slippageBps: 100 } }
-      );
+      const result = await requestPreparation();
       setPrepared(result);
     } catch (cause) {
       setError(friendlyErrorMessage(cause instanceof Error ? cause.message : 'PREDICTION_TRADE_FAILED'));
@@ -48,13 +52,19 @@ export function PredictionTradePanel({ market, embedded = false, initialSide = '
     if (!prepared || !wallet.account) return;
     setBusy(true);
     setError(null);
+    setStatus(null);
     try {
-      for (const approval of prepared.approvals) {
+      for (const [index, approval] of prepared.approvals.entries()) {
+        setStatus(`Confirm token approval ${index + 1} of ${prepared.approvals.length} in your wallet.`);
         const hash = await sendPreparedTransaction(approval, wallet.account);
         const receipt = await waitForWalletReceipt(hash);
         if (receipt.status !== 'success') throw new Error('TOKEN_APPROVAL_FAILED');
       }
-      const hash = await sendPreparedTransaction(prepared.trade, wallet.account);
+      const current = prepared.approvals.length ? await requestPreparation() : prepared;
+      if (current.approvals.length) throw new Error('TOKEN_APPROVAL_NOT_INDEXED');
+      setPrepared(current);
+      setStatus('Quote refreshed. Confirm the prediction trade in your wallet.');
+      const hash = await sendPreparedTransaction(current.trade, wallet.account);
       const receipt = await waitForWalletReceipt(hash);
       if (receipt.status !== 'success') throw new Error('PREDICTION_TRADE_FAILED');
       showResult('Your prediction trade is confirmed on Robinhood Chain.', {
@@ -63,7 +73,9 @@ export function PredictionTradePanel({ market, embedded = false, initialSide = '
       });
       setAmount('');
       setPrepared(null);
+      setStatus(null);
       await mutate(['fomeora-api', `/v1/markets/${market.id}/accounts/${wallet.account}`]);
+      window.dispatchEvent(new CustomEvent('fomeora:prediction-market-updated', { detail: { marketId: market.id } }));
       router.refresh();
     } catch (cause) {
       setError(friendlyErrorMessage(cause instanceof Error ? cause.message : 'PREDICTION_TRADE_FAILED'));
@@ -80,7 +92,7 @@ export function PredictionTradePanel({ market, embedded = false, initialSide = '
           <button
             key={value}
             type="button"
-            onClick={() => { setSide(value); setPrepared(null); setError(null); }}
+            onClick={() => { setSide(value); setPrepared(null); setError(null); setStatus(null); }}
             className={`min-h-11 bg-panel px-3 text-sm ${side === value ? 'text-signal' : 'text-muted'}`}
           >
             {value === 'buyYes' ? 'Buy YES' : value === 'buyNo' ? 'Buy NO' : value === 'sellYes' ? 'Sell YES' : 'Sell NO'}
@@ -90,7 +102,7 @@ export function PredictionTradePanel({ market, embedded = false, initialSide = '
       <label className="t-label mt-5 block text-muted">Amount · USDG / outcome</label>
       <input
         value={amount}
-        onChange={event => { setAmount(event.target.value); setPrepared(null); setError(null); }}
+        onChange={event => { setAmount(event.target.value); setPrepared(null); setError(null); setStatus(null); }}
         inputMode="decimal"
         placeholder="0.00"
         className="glass-control mt-2 min-h-12 w-full px-3 text-lg text-fg"
@@ -106,6 +118,7 @@ export function PredictionTradePanel({ market, embedded = false, initialSide = '
           <div><dt className="t-label text-muted">Bins crossed</dt><dd className="mt-1 text-fg">{prepared.quote.binsConsumed}</dd></div>
         </dl>
       ) : null}
+      {status ? <p className="mt-3 text-sm text-muted">{status}</p> : null}
       {error ? <p className="mt-3 text-sm text-down">{error}</p> : null}
       <Button className="mt-5 w-full" variant="primary" disabled={busy || !amount || market.state !== 'trading'} onClick={() => void (prepared ? execute() : prepare())}>
         {busy ? 'Preparing…' : !wallet.account ? 'Connect wallet' : prepared ? 'Confirm in wallet' : `Review ${side.replace(/([A-Z])/g, ' $1')}`}

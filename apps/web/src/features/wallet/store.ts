@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import { browserApiRequest } from '@/lib/api/client';
 
 import {
+  configureTransactionReceiptRpc,
   connectWallet,
   disconnectWallet,
   injectedProvider,
@@ -81,6 +82,7 @@ export const useWallet = create<WalletState>((set, get) => ({
           chainName: config.chainName,
         }
       : null;
+    configureTransactionReceiptRpc(walletResponse.rpcUrl);
     let provider = injectedProvider();
     if (!provider && walletConnect && !isManuallyDisconnected()) {
       try {

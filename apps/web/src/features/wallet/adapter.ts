@@ -5,6 +5,7 @@ import {
   decodeFunctionResult,
   encodeFunctionData,
   formatUnits,
+  http,
   isAddress,
   parseAbi,
   type Hex,
@@ -58,6 +59,11 @@ export class WalletAdapterError extends Error {
 const WALLET_REQUEST_TIMEOUT_MS = 30_000;
 let selectedProvider: Eip1193Provider | null = null;
 let walletConnectProvider: Eip1193Provider | null = null;
+let receiptRpcUrl: string | null = null;
+
+export function configureTransactionReceiptRpc(rpcUrl: string | null) {
+  receiptRpcUrl = rpcUrl;
+}
 
 const WALLETCONNECT_METHODS = [
   'eth_accounts',
@@ -440,7 +446,15 @@ export async function sendPreparedTransaction(
 
 export async function waitForWalletReceipt(hash: Hex, provider = injectedProvider()) {
   if (!provider) throw new WalletAdapterError('WALLET_PROVIDER_NOT_FOUND');
-  return createPublicClient({ transport: custom(provider) }).waitForTransactionReceipt({ hash });
+  try {
+    const receipt = await createPublicClient({ transport: custom(provider) })
+      .waitForTransactionReceipt({ hash });
+    if (receipt.status === 'success' || !receiptRpcUrl) return receipt;
+  } catch (error) {
+    if (!receiptRpcUrl) throw error;
+  }
+  return createPublicClient({ transport: http(receiptRpcUrl!) })
+    .waitForTransactionReceipt({ hash });
 }
 
 export function subscribeWallet(
