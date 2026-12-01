@@ -217,6 +217,8 @@ const telegramBotSchema = z.object({
   EXPLORER_URL: z.preprocess(emptyToUndefined, configuredUrl.optional()),
   TELEGRAM_BOT_TOKEN: configuredString,
   TELEGRAM_WEBHOOK_SECRET: configuredString,
+  // Adds the Plasma option to /pools; set only once the API serves /plasma/v1/*.
+  PLASMA_ENABLED: z.preprocess(emptyToUndefined, z.enum(['true', 'false']).optional()),
 });
 
 function findWorkspaceRoot(start: string): string {

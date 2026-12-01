@@ -1,3 +1,4 @@
+import type { ChainSlug } from '@fomeora/types';
 import { Bot, InlineKeyboard } from 'grammy';
 
 import { registerAlertCommands } from './alerts.js';
@@ -23,7 +24,13 @@ function commandPath(command: string) {
   return COMMAND_PATHS[command] ?? `/tg/start?next=${encodeURIComponent(command)}`;
 }
 
-export function createFemeoraBot(input: { token: string; webBaseUrl: string; apiBaseUrl: string; chainId: number }) {
+export function createFemeoraBot(input: {
+  token: string;
+  webBaseUrl: string;
+  apiBaseUrl: string;
+  chainId: number;
+  chains?: readonly ChainSlug[];
+}) {
   const bot = new Bot(input.token);
 
   bot.command('start', async context => {
@@ -66,7 +73,7 @@ export function createFemeoraBot(input: { token: string; webBaseUrl: string; api
       [
         'Femeora Telegram commands',
         '',
-        '/pools · pool screener',
+        '/pools · pool screener (add "plasma" for Plasma pools)',
         '/lp · create a position',
         '/positions · manage positions',
         '/callout · post a callout',

@@ -12,6 +12,7 @@ export function startTelegramBotServer(environment: TelegramBotEnvironment) {
     webBaseUrl: environment.WEB_BASE_URL,
     apiBaseUrl: environment.API_BASE_URL,
     chainId: environment.CHAIN_ID,
+    chains: environment.PLASMA_ENABLED === 'true' ? ['robinhood', 'plasma'] : ['robinhood'],
   });
   const stopNotifier = startNotifier({ api: bot.api, apiBaseUrl: environment.API_BASE_URL, webBaseUrl: environment.WEB_BASE_URL, chainId: environment.CHAIN_ID, explorerUrl: environment.EXPLORER_URL });
   const handleUpdate = webhookCallback(bot, 'http', {

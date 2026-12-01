@@ -53,3 +53,17 @@ test('screener client builds the query and rejects bad responses', async () => {
   });
   await assert.rejects(bad({}), /SCREENER_BAD_RESPONSE/);
 });
+
+test('screener client targets the chain-prefixed route for non-default chains', async () => {
+  const requested: string[] = [];
+  const client = createPoolsClient({
+    apiBaseUrl: 'https://api.example.test',
+    fetchImpl: (async (url: URL) => {
+      requested.push(new URL(url).pathname);
+      return new Response(JSON.stringify({ data: [], nextCursor: null }));
+    }) as unknown as typeof fetch,
+  });
+  await client({ preset: 'tightest_peg' }, 'plasma');
+  await client({ preset: 'hot_fees' });
+  assert.deepEqual(requested, ['/plasma/v1/pools/screener', '/v1/pools/screener']);
+});

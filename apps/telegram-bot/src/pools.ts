@@ -1,3 +1,4 @@
+import { CHAINS, DEFAULT_CHAIN_SLUG, type ChainSlug } from '@fomeora/types';
 import { type Bot, InlineKeyboard } from 'grammy';
 
 export interface ScreenerRow {
@@ -25,12 +26,29 @@ export const PRESETS = {
   most_called: 'Most called',
   fresh: 'Fresh pools',
   just_graduated: 'Just graduated',
+  tightest_peg: 'Tightest peg',
+  stable_fee_tvl: 'Stable fee/TVL',
 } as const;
 type PresetKey = keyof typeof PRESETS;
 
+/** Preset buttons per chain. Launchpad graduation exists only on Robinhood; stable views only on Plasma. */
+const CHAIN_PRESETS: Record<ChainSlug, readonly PresetKey[]> = {
+  robinhood: ['hot_fees', 'most_called', 'fresh', 'just_graduated'],
+  plasma: ['hot_fees', 'most_called', 'tightest_peg', 'stable_fee_tvl'],
+};
+const CHAIN_CODES: Record<string, ChainSlug> = { r: 'robinhood', p: 'plasma' };
+const CHAIN_TO_CODE: Record<ChainSlug, string> = { robinhood: 'r', plasma: 'p' };
+
 const PAGE_SIZE = 5;
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
-const PRESET_CODES: Record<string, PresetKey> = { h: 'hot_fees', m: 'most_called', f: 'fresh', g: 'just_graduated' };
+const PRESET_CODES: Record<string, PresetKey> = {
+  h: 'hot_fees',
+  m: 'most_called',
+  f: 'fresh',
+  g: 'just_graduated',
+  t: 'tightest_peg',
+  s: 'stable_fee_tvl',
+};
 const PRESET_TO_CODE = Object.fromEntries(Object.entries(PRESET_CODES).map(([code, key]) => [key, code])) as Record<PresetKey, string>;
 
 export function escapeHtml(value: string) {
@@ -86,8 +104,13 @@ export function formatPoolCard(row: ScreenerRow) {
 
 export function createPoolsClient(input: { apiBaseUrl: string; fetchImpl?: typeof fetch }) {
   const doFetch = input.fetchImpl ?? fetch;
-  return async function fetchScreener(params: Record<string, string>): Promise<ScreenerResponse> {
-    const url = new URL('/v1/pools/screener', input.apiBaseUrl);
+  return async function fetchScreener(
+    params: Record<string, string>,
+    chain: ChainSlug = DEFAULT_CHAIN_SLUG,
+  ): Promise<ScreenerResponse> {
+    // The default chain keeps its unprefixed route; other chains live under `/<slug>/v1/*`.
+    const path = chain === DEFAULT_CHAIN_SLUG ? '/v1/pools/screener' : `/${chain}/v1/pools/screener`;
+    const url = new URL(path, input.apiBaseUrl);
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
     const response = await doFetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(6_000) });
     if (!response.ok) throw new Error(`SCREENER_HTTP_${response.status}`);
@@ -103,38 +126,58 @@ function appUrl(baseUrl: string, path: string, params: Record<string, string> = 
   return url.toString();
 }
 
-function presetRow(active: PresetKey) {
+function presetRow(active: PresetKey, chain: ChainSlug, chains: readonly ChainSlug[]) {
   const keyboard = new InlineKeyboard();
-  for (const key of Object.keys(PRESETS) as PresetKey[]) {
-    keyboard.text(key === active ? `• ${PRESETS[key]}` : PRESETS[key], `p:${PRESET_TO_CODE[key]}:0`);
-    if (key === 'most_called') keyboard.row();
+  if (chains.length > 1) {
+    for (const slug of chains) {
+      keyboard.text(slug === chain ? `• ${CHAINS[slug].name}` : CHAINS[slug].name, `p:${CHAIN_TO_CODE[slug]}h:0`);
+    }
+    keyboard.row();
   }
+  CHAIN_PRESETS[chain].forEach((key, index) => {
+    keyboard.text(key === active ? `• ${PRESETS[key]}` : PRESETS[key], `p:${CHAIN_TO_CODE[chain]}${PRESET_TO_CODE[key]}:0`);
+    if (index % 2 === 1) keyboard.row();
+  });
   return keyboard.row();
 }
 
 export function registerPoolCommands(
   bot: Bot,
-  input: { webBaseUrl: string; apiBaseUrl: string; chainId: number; fetchScreener?: ReturnType<typeof createPoolsClient> },
+  input: {
+    webBaseUrl: string;
+    apiBaseUrl: string;
+    chainId: number;
+    /** Chains offered in /pools. Defaults to the default chain only. */
+    chains?: readonly ChainSlug[];
+    fetchScreener?: ReturnType<typeof createPoolsClient>;
+  },
 ) {
   const fetchScreener = input.fetchScreener ?? createPoolsClient({ apiBaseUrl: input.apiBaseUrl });
+  const chains = input.chains ?? [DEFAULT_CHAIN_SLUG];
   const failure = 'Pool data is temporarily unavailable. Please try again in a moment.';
 
-  async function renderPage(preset: PresetKey, cursor: number) {
-    const page = await fetchScreener({ preset, limit: String(PAGE_SIZE), cursor: String(cursor) });
-    const keyboard = presetRow(preset);
+  /** `chain` is added to Mini App links so the web app opens on the right chain. */
+  const chainParams = (chain: ChainSlug): Record<string, string> =>
+    chain === DEFAULT_CHAIN_SLUG ? {} : { chain };
+
+  async function renderPage(preset: PresetKey, cursor: number, chain: ChainSlug) {
+    const page = await fetchScreener({ preset, limit: String(PAGE_SIZE), cursor: String(cursor) }, chain);
+    const keyboard = presetRow(preset, chain, chains);
+    const chainCode = CHAIN_TO_CODE[chain];
+    const title = chains.length > 1 ? `${CHAINS[chain].name} · ${PRESETS[preset]}` : PRESETS[preset];
     if (page.data.length === 0) {
-      return { text: `<b>${PRESETS[preset]}</b>\n\nNo pools match this view yet.`, keyboard };
+      return { text: `<b>${title}</b>\n\nNo pools match this view yet.`, keyboard };
     }
     page.data.forEach(row => {
       keyboard
-        .text(`View ${row.pair}`, `v:${row.address}`)
-        .webApp('LP', appUrl(input.webBaseUrl, '/tg/lp', { pool: row.address }))
+        .text(`View ${row.pair}`, `v:${chainCode}:${row.address}`)
+        .webApp('LP', appUrl(input.webBaseUrl, '/tg/lp', { pool: row.address, ...chainParams(chain) }))
         .row();
     });
-    if (cursor > 0) keyboard.text('‹ Prev', `p:${PRESET_TO_CODE[preset]}:${Math.max(0, cursor - PAGE_SIZE)}`);
-    if (page.nextCursor !== null) keyboard.text('Next ›', `p:${PRESET_TO_CODE[preset]}:${page.nextCursor}`);
+    if (cursor > 0) keyboard.text('‹ Prev', `p:${chainCode}${PRESET_TO_CODE[preset]}:${Math.max(0, cursor - PAGE_SIZE)}`);
+    if (page.nextCursor !== null) keyboard.text('Next ›', `p:${chainCode}${PRESET_TO_CODE[preset]}:${page.nextCursor}`);
     const text = [
-      `<b>${PRESETS[preset]}</b> · page ${Math.floor(cursor / PAGE_SIZE) + 1}`,
+      `<b>${title}</b> · page ${Math.floor(cursor / PAGE_SIZE) + 1}`,
       '',
       ...page.data.map((row, index) => formatPoolRow(row, cursor + index + 1)),
       '',
@@ -143,16 +186,34 @@ export function registerPoolCommands(
     return { text, keyboard };
   }
 
-  function poolKeyboard(row: ScreenerRow) {
+  function poolKeyboard(row: ScreenerRow, chain: ChainSlug) {
+    const chainId = chain === DEFAULT_CHAIN_SLUG ? input.chainId : CHAINS[chain].chainId;
     return new InlineKeyboard()
-      .webApp('LP', appUrl(input.webBaseUrl, '/tg/lp', { pool: row.address }))
-      .webApp('Callouts', appUrl(input.webBaseUrl, '/tg/callouts', { pool: row.address }))
-      .url('Chart', appUrl(input.webBaseUrl, `/p/${input.chainId}/${row.address}`));
+      .webApp('LP', appUrl(input.webBaseUrl, '/tg/lp', { pool: row.address, ...chainParams(chain) }))
+      .webApp('Callouts', appUrl(input.webBaseUrl, '/tg/callouts', { pool: row.address, ...chainParams(chain) }))
+      .url('Chart', appUrl(input.webBaseUrl, `/p/${chainId}/${row.address}`));
+  }
+
+  /** A callback may name a chain the deployment does not offer; fall back to the default chain. */
+  const allowedChain = (code: string | undefined): ChainSlug => {
+    const slug = code ? CHAIN_CODES[code] : undefined;
+    return slug && chains.includes(slug) ? slug : DEFAULT_CHAIN_SLUG;
+  };
+
+  async function findPool(query: string): Promise<{ row: ScreenerRow; chain: ChainSlug } | null> {
+    for (const chain of chains) {
+      const page = await fetchScreener({ q: query, limit: '1' }, chain);
+      const row = page.data[0];
+      if (row) return { row, chain };
+    }
+    return null;
   }
 
   bot.command('pools', async context => {
+    const requested = context.match.trim().toLowerCase();
+    const chain = (chains as readonly string[]).includes(requested) ? (requested as ChainSlug) : DEFAULT_CHAIN_SLUG;
     try {
-      const { text, keyboard } = await renderPage('hot_fees', 0);
+      const { text, keyboard } = await renderPage('hot_fees', 0, chain);
       await context.reply(text, { parse_mode: 'HTML', reply_markup: keyboard });
     } catch {
       await context.reply(failure);
@@ -170,22 +231,31 @@ export function registerPoolCommands(
       return;
     }
     try {
-      const page = await fetchScreener({ q: ADDRESS.test(query) ? query.toLowerCase() : query, limit: '1' });
-      const row = page.data[0];
-      if (!row) {
+      const found = await findPool(ADDRESS.test(query) ? query.toLowerCase() : query);
+      if (!found) {
         await context.reply('No matching pool found. Try a token symbol or the full pool address.');
         return;
       }
-      await context.reply(formatPoolCard(row), { parse_mode: 'HTML', reply_markup: poolKeyboard(row) });
+      await context.reply(formatPoolCard(found.row), {
+        parse_mode: 'HTML',
+        reply_markup: poolKeyboard(found.row, found.chain),
+      });
     } catch {
       await context.reply(failure);
     }
   });
 
-  bot.callbackQuery(/^p:([hmfg]):(\d{1,3})$/, async context => {
-    const preset = PRESET_CODES[context.match[1]!]!;
+  // Callback data is `p:<chain><preset>:<cursor>`; the legacy `p:<preset>:<cursor>` form is still
+  // accepted so buttons on older messages keep working (they target the default chain).
+  bot.callbackQuery(/^p:(?:([rp]))?([hmfgts]):(\d{1,3})$/, async context => {
+    const chain = allowedChain(context.match[1]);
+    const preset = PRESET_CODES[context.match[2]!]!;
+    if (!CHAIN_PRESETS[chain].includes(preset)) {
+      await context.answerCallbackQuery({ text: 'That view is not available on this chain.', show_alert: true });
+      return;
+    }
     try {
-      const { text, keyboard } = await renderPage(preset, Number(context.match[2]));
+      const { text, keyboard } = await renderPage(preset, Number(context.match[3]), chain);
       await context.editMessageText(text, { parse_mode: 'HTML', reply_markup: keyboard });
       await context.answerCallbackQuery();
     } catch {
@@ -193,15 +263,16 @@ export function registerPoolCommands(
     }
   });
 
-  bot.callbackQuery(/^v:(0x[a-fA-F0-9]{40})$/, async context => {
+  bot.callbackQuery(/^v:(?:([rp]):)?(0x[a-fA-F0-9]{40})$/, async context => {
+    const chain = allowedChain(context.match[1]);
     try {
-      const page = await fetchScreener({ q: context.match[1]!.toLowerCase(), limit: '1' });
+      const page = await fetchScreener({ q: context.match[2]!.toLowerCase(), limit: '1' }, chain);
       const row = page.data[0];
       if (!row) {
         await context.answerCallbackQuery({ text: 'Pool not found.', show_alert: true });
         return;
       }
-      await context.reply(formatPoolCard(row), { parse_mode: 'HTML', reply_markup: poolKeyboard(row) });
+      await context.reply(formatPoolCard(row), { parse_mode: 'HTML', reply_markup: poolKeyboard(row, chain) });
       await context.answerCallbackQuery();
     } catch {
       await context.answerCallbackQuery({ text: failure, show_alert: true });

@@ -21,10 +21,13 @@ const screenerQuerySchema = z.object({
   feeTvlMin: numberParam.optional(),
   volatilityMin: numberParam.optional(),
   binStep: z.coerce.number().int().nonnegative().optional(),
+  binStepMax: z.coerce.number().int().nonnegative().optional(),
   age: z.enum(['24h', '7d', 'all']).default('all'),
   calloutsMin: z.coerce.number().int().nonnegative().optional(),
-  preset: z.enum(['hot_fees', 'most_called', 'fresh', 'just_graduated']).optional(),
-  sort: z.enum(['feeTvl', 'tvl', 'volume', 'callouts', 'volatility', 'newest']).optional(),
+  preset: z
+    .enum(['hot_fees', 'most_called', 'fresh', 'just_graduated', 'tightest_peg', 'stable_fee_tvl'])
+    .optional(),
+  sort: z.enum(['feeTvl', 'tvl', 'volume', 'callouts', 'volatility', 'newest', 'tightness']).optional(),
   limit: z.coerce.number().int().min(1).max(20).default(5),
   cursor: z.coerce.number().int().min(0).max(MAX_POOLS).default(0),
 });
@@ -49,11 +52,20 @@ interface ScreenerRow {
 
 // Presets are applied before explicit filters so a caller can still tighten them.
 const PRESET_TVL_FLOOR = 1_000;
+const STABLE_BIN_STEP_MAX_BPS = 5;
 const PRESETS: Record<NonNullable<ScreenerQuery['preset']>, Partial<ScreenerQuery>> = {
   hot_fees: { sort: 'feeTvl', tvlMin: PRESET_TVL_FLOOR },
   most_called: { sort: 'callouts', calloutsMin: 1 },
   fresh: { sort: 'newest', age: '24h', tvlMin: PRESET_TVL_FLOOR },
   just_graduated: { sort: 'newest', type: 'DAMM', age: '7d' },
+  // Stable-pair views: tight-bin DLMM pools (bin step of 5 bp or less).
+  tightest_peg: { sort: 'tightness', type: 'DLMM', binStepMax: STABLE_BIN_STEP_MAX_BPS },
+  stable_fee_tvl: {
+    sort: 'feeTvl',
+    type: 'DLMM',
+    binStepMax: STABLE_BIN_STEP_MAX_BPS,
+    tvlMin: PRESET_TVL_FLOOR,
+  },
 };
 
 function shortAddress(address: string) {
@@ -200,6 +212,7 @@ function applyQuery(rows: readonly ScreenerRow[], query: ScreenerQuery) {
     if (effective.feeTvlMin !== undefined && (feeTvl === null || feeTvl < effective.feeTvlMin)) return false;
     if (effective.volatilityMin !== undefined && row.volatilityBins24h < effective.volatilityMin) return false;
     if (effective.binStep !== undefined && row.binStep !== effective.binStep) return false;
+    if (effective.binStepMax !== undefined && row.binStep > effective.binStepMax) return false;
     if (effective.calloutsMin !== undefined && row.callouts24h < effective.calloutsMin) return false;
     if (maxAge !== null && (row.ageHours === null || row.ageHours > maxAge)) return false;
     return true;
@@ -212,6 +225,7 @@ function applyQuery(rows: readonly ScreenerRow[], query: ScreenerQuery) {
       case 'callouts': return row.callouts24h;
       case 'volatility': return row.volatilityBins24h;
       case 'newest': return row.ageHours === null ? null : -row.ageHours;
+      case 'tightness': return -row.binStep;
       default: return toNumber(row.feeTvl24h);
     }
   };
