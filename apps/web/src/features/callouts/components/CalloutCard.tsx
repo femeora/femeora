@@ -1,5 +1,7 @@
 'use client';
 
+import { DEFAULT_CHAIN_SLUG, chainById } from '@fomeora/types';
+
 import { MiniBins } from '@/components/callout/MiniBins';
 import { Chip } from '@/components/ui/Chip';
 import { GlowCard } from '@/components/ui/GlowCard';
@@ -54,6 +56,7 @@ function IntegritySignals({ callout }: { callout: Callout }) {
  */
 export function CalloutCard({ callout, preview = false }: CalloutCardProps) {
   const openTail = useCallouts(state => state.openTail);
+  const chain = chainById(callout.pool.chainId);
   const statusKey = calloutStatus(callout);
   const status = STATUS[statusKey];
   const earned = callout.showSize
@@ -104,6 +107,7 @@ export function CalloutCard({ callout, preview = false }: CalloutCardProps) {
         {callout.kind === 'launch_lp' ? (
           <Chip tone="up">Launch LP · permanently locked</Chip>
         ) : null}
+        {chain && chain.slug !== DEFAULT_CHAIN_SLUG ? <Chip>{chain.name}</Chip> : null}
         <Chip tone="signal">{sideLabel(callout)}</Chip>
         <Chip>
           <SpanText value={rangeLabel(callout)} />

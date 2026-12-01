@@ -35,6 +35,15 @@ export function rangeSpan(minPct: number, maxPct: number): Span {
   return [formatPct(minPct, 0), formatPct(maxPct, 0)];
 }
 
+/** Range in basis points from the peg for tight-bin stable pools: `±10 bps` or `-30 bps` / `+10 bps`. */
+export function bpsSpan(minPct: number, maxPct: number): Span {
+  const low = Math.round(minPct * 100);
+  const high = Math.round(maxPct * 100);
+  if (low === -high) return `±${high} bps`;
+  const signed = (value: number) => `${value > 0 ? '+' : ''}${value} bps`;
+  return [signed(low), signed(high)];
+}
+
 /** Range as plain text for labels and screen readers: `-35% to -1%`. */
 export function formatRange(minPct: number, maxPct: number): string {
   const span = rangeSpan(minPct, maxPct);

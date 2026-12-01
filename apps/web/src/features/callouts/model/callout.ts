@@ -1,5 +1,10 @@
-import { formatCompactUsd } from '@/features/pool/model/format';
-import { binCount, rangeSide, type RangeSide } from '@/features/pool/model/range';
+import { bpsSpan, formatCompactUsd } from '@/features/pool/model/format';
+import {
+  binCount,
+  rangeSide,
+  STABLE_POOL_MAX_BIN_STEP_BPS,
+  type RangeSide,
+} from '@/features/pool/model/range';
 import type { BinShape, RangeStatus, Span } from '@/types/callout';
 
 /** Identity from Sign in with X (brief 4.1). */
@@ -135,9 +140,15 @@ export function sideLabel(callout: Callout): string {
   return 'Two-sided';
 }
 
-/** `$3.18M → $4.84M MC` for DLMM, `Full range` for DAMM. */
+/** Tight-bin DLMM pools are stable pairs: ranges read in bps from the peg, not market cap. */
+export function isStableCallout(callout: Callout): boolean {
+  return callout.pool.type === 'DLMM' && callout.pool.binStepBps <= STABLE_POOL_MAX_BIN_STEP_BPS;
+}
+
+/** `$3.18M → $4.84M MC` for DLMM, `±10 bps` for stable pairs, `Full range` for DAMM. */
 export function rangeLabel(callout: Callout): Span {
   if (callout.pool.type === 'DAMM') return 'Full range';
+  if (isStableCallout(callout)) return bpsSpan(callout.minPct, callout.maxPct);
   if (callout.rangeBins)
     return [`Bin ${callout.rangeBins.lower}`, `Bin ${callout.rangeBins.upper}`];
   const [low, high] = rangeMc(callout);
