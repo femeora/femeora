@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 
 import { CalloutPost } from '@/features/callouts/components/CalloutPost';
 import { apiFeedCalloutToCallout } from '@/features/callouts/model/fromApi';
+import { resolveOnAnyChain } from '@/lib/api/resolve-chain';
 import { FomeoraApiError, getCallout, getPoolAssets } from '@/lib/api/server';
 
 interface CalloutPageProps {
@@ -12,12 +13,14 @@ interface CalloutPageProps {
 
 async function loadPublicCallout(id: string) {
   try {
-    const [apiCallout, assetResponse] = await Promise.all([
-      getCallout(id),
-      getPoolAssets().catch(() => ({ data: [] })),
-    ]);
-    const assets = new Map(assetResponse.data.map(asset => [asset.address.toLowerCase(), asset]));
-    return apiFeedCalloutToCallout(apiCallout, new Date(), assets);
+    return await resolveOnAnyChain(async () => {
+      const [apiCallout, assetResponse] = await Promise.all([
+        getCallout(id),
+        getPoolAssets().catch(() => ({ data: [] })),
+      ]);
+      const assets = new Map(assetResponse.data.map(asset => [asset.address.toLowerCase(), asset]));
+      return apiFeedCalloutToCallout(apiCallout, new Date(), assets);
+    });
   } catch (error) {
     if (error instanceof FomeoraApiError && error.status === 404) notFound();
     throw error;
@@ -56,7 +59,7 @@ export default async function CalloutPage({ params }: CalloutPageProps) {
           {callout.pool.base} / {callout.pool.quote}
         </h1>
         <p className="mt-2 text-sm text-muted">
-          A public liquidity position verified from Robinhood Chain activity.
+          A public liquidity position verified from on-chain activity.
         </p>
       </header>
       <CalloutPost callout={callout} />

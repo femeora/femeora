@@ -2,6 +2,7 @@ import { ImageResponse } from 'next/og';
 
 import { calloutBins, calloutStatus, formatCalloutValue, rangeLabel, sideLabel } from '@/features/callouts/model/callout';
 import { apiFeedCalloutToCallout } from '@/features/callouts/model/fromApi';
+import { resolveOnAnyChain } from '@/lib/api/resolve-chain';
 import { getCallout, getPoolAssets } from '@/lib/api/server';
 
 export const alt = 'Femeora proof-backed liquidity callout';
@@ -10,12 +11,14 @@ export const contentType = 'image/png';
 export const revalidate = 60;
 
 export default async function CalloutOpenGraphImage({ params }: { params: { id: string } }) {
-  const [apiCallout, assetResponse] = await Promise.all([
-    getCallout(params.id),
-    getPoolAssets().catch(() => ({ data: [] })),
-  ]);
-  const assets = new Map(assetResponse.data.map(asset => [asset.address.toLowerCase(), asset]));
-  const callout = apiFeedCalloutToCallout(apiCallout, new Date(), assets);
+  const callout = await resolveOnAnyChain(async () => {
+    const [apiCallout, assetResponse] = await Promise.all([
+      getCallout(params.id),
+      getPoolAssets().catch(() => ({ data: [] })),
+    ]);
+    const assets = new Map(assetResponse.data.map(asset => [asset.address.toLowerCase(), asset]));
+    return apiFeedCalloutToCallout(apiCallout, new Date(), assets);
+  });
   const range = rangeLabel(callout);
   const rangeText = typeof range === 'string' ? range : `${range[0]} — ${range[1]}`;
   const status = calloutStatus(callout).replaceAll('-', ' ');

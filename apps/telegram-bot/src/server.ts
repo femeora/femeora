@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 
 import type { TelegramBotEnvironment } from '@fomeora/env';
+import { CHAINS, PLASMA_CHAIN_ID } from '@fomeora/types';
 import { webhookCallback } from 'grammy';
 
 import { createFemeoraBot } from './bot.js';
@@ -14,7 +15,14 @@ export function startTelegramBotServer(environment: TelegramBotEnvironment) {
     chainId: environment.CHAIN_ID,
     chains: environment.PLASMA_ENABLED === 'true' ? ['robinhood', 'plasma'] : ['robinhood'],
   });
-  const stopNotifier = startNotifier({ api: bot.api, apiBaseUrl: environment.API_BASE_URL, webBaseUrl: environment.WEB_BASE_URL, chainId: environment.CHAIN_ID, explorerUrl: environment.EXPLORER_URL });
+  const base = { api: bot.api, apiBaseUrl: environment.API_BASE_URL, webBaseUrl: environment.WEB_BASE_URL };
+  const stopNotifier = startNotifier([
+    { ...base, chainId: environment.CHAIN_ID, explorerUrl: environment.EXPLORER_URL },
+    // Plasma alerts run beside the home chain's, with their own cursors and chain-prefixed API calls.
+    ...(environment.PLASMA_ENABLED === 'true' && environment.CHAIN_ID !== PLASMA_CHAIN_ID
+      ? [{ ...base, chainId: PLASMA_CHAIN_ID, chain: 'plasma' as const, explorerUrl: CHAINS.plasma.explorerUrl }]
+      : []),
+  ]);
   const handleUpdate = webhookCallback(bot, 'http', {
     secretToken: environment.TELEGRAM_WEBHOOK_SECRET,
     timeoutMilliseconds: 9_000,

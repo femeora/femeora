@@ -1,5 +1,5 @@
 import { prisma } from '@fomeora/database';
-import type { TelegramAlertKind } from '@fomeora/types';
+import { CHAINS, DEFAULT_CHAIN_SLUG, type ChainSlug, type TelegramAlertKind } from '@fomeora/types';
 import { GrammyError, InlineKeyboard, type Api } from 'grammy';
 
 import { alertEnabled } from './alerts.js';
@@ -30,8 +30,27 @@ export interface NotifierOptions {
   apiBaseUrl: string;
   webBaseUrl: string;
   chainId: number;
+  /** Chain served by this options object; omitted means the default chain. */
+  chain?: ChainSlug;
   explorerUrl?: string | undefined;
 }
+
+const chainOf = (options: NotifierOptions): ChainSlug => options.chain ?? DEFAULT_CHAIN_SLUG;
+
+/** The default chain keeps its original cursor names; other chains get a suffixed cursor of their own. */
+const cursorName = (base: string, options: NotifierOptions) =>
+  chainOf(options) === DEFAULT_CHAIN_SLUG ? base : `${base}.${chainOf(options)}`;
+
+/** Mini App and app links carry `chain` for non-default chains so the web app opens on the right one. */
+function appLink(options: NotifierOptions, path: string): string {
+  const url = new URL(path, options.webBaseUrl);
+  if (chainOf(options) !== DEFAULT_CHAIN_SLUG) url.searchParams.set('chain', chainOf(options));
+  return url.toString();
+}
+
+/** Short chain label for alert text; empty for the default chain so existing messages are unchanged. */
+const chainLabel = (options: NotifierOptions) =>
+  chainOf(options) === DEFAULT_CHAIN_SLUG ? '' : ` on ${CHAINS[chainOf(options)].name}`;
 
 /**
  * Delivers each alert at most once per (chat, event): the dedup row is written before sending
@@ -50,7 +69,7 @@ async function deliver(
   }
   // DMs are private chats, so buttons open the Mini App itself rather than an external browser.
   const markup = input.markup ?? (input.button
-    ? new InlineKeyboard().webApp(input.button.label, new URL(input.button.path, options.webBaseUrl).toString())
+    ? new InlineKeyboard().webApp(input.button.label, appLink(options, input.button.path))
     : undefined);
   try {
     const sent = input.photo
@@ -81,17 +100,22 @@ async function deliver(
   }
 }
 
-let cachedCalloutClient: ReturnType<typeof createCalloutClient> | null = null;
+const calloutClients = new Map<ChainSlug, ReturnType<typeof createCalloutClient>>();
 function calloutClient(options: NotifierOptions) {
-  cachedCalloutClient ??= createCalloutClient({ apiBaseUrl: options.apiBaseUrl });
-  return cachedCalloutClient;
+  const chain = chainOf(options);
+  let client = calloutClients.get(chain);
+  if (!client) {
+    client = createCalloutClient({ apiBaseUrl: options.apiBaseUrl, chain });
+    calloutClients.set(chain, client);
+  }
+  return client;
 }
 
 async function pollTailedCalloutUpdates(options: NotifierOptions) {
-  const cursor = await prisma.telegramNotifierCursor.findUnique({ where: { name: OUTBOX_CURSOR } });
+  const cursor = await prisma.telegramNotifierCursor.findUnique({ where: { name: cursorName(OUTBOX_CURSOR, options) } });
   if (!cursor) {
     const latest = await prisma.outboxEvent.findFirst({ orderBy: { id: 'desc' }, select: { id: true } });
-    await prisma.telegramNotifierCursor.create({ data: { name: OUTBOX_CURSOR, lastId: latest?.id ?? 0n } });
+    await prisma.telegramNotifierCursor.create({ data: { name: cursorName(OUTBOX_CURSOR, options), lastId: latest?.id ?? 0n } });
     return; // never replay history on first start
   }
   const events = await prisma.outboxEvent.findMany({
@@ -114,7 +138,7 @@ async function pollTailedCalloutUpdates(options: NotifierOptions) {
         });
         const callout = notification?.entityId ? await calloutClient(options).get(notification.entityId).catch(() => null) : null;
         if (callout) {
-          const card = buildCalloutCard(callout, options.webBaseUrl);
+          const card = buildCalloutCard(callout, options.webBaseUrl, chainOf(options));
           await deliver(options, {
             chatId: account.tgUserId,
             kind: 'followed_callout',
@@ -157,7 +181,7 @@ async function pollTailedCalloutUpdates(options: NotifierOptions) {
         }
       }
     }
-    await prisma.telegramNotifierCursor.update({ where: { name: OUTBOX_CURSOR }, data: { lastId: event.id } });
+    await prisma.telegramNotifierCursor.update({ where: { name: cursorName(OUTBOX_CURSOR, options) }, data: { lastId: event.id } });
   }
 }
 
@@ -181,10 +205,10 @@ async function pairLabel(poolAddress: string, chainId: number) {
 
 /** Sends a receipt for each newly confirmed position and, when it has no callout yet, offers to post one. */
 async function pollPositionReceipts(options: NotifierOptions) {
-  const cursor = await prisma.telegramNotifierCursor.findUnique({ where: { name: RECEIPT_CURSOR } });
+  const cursor = await prisma.telegramNotifierCursor.findUnique({ where: { name: cursorName(RECEIPT_CURSOR, options) } });
   if (!cursor) {
     const latest = await prisma.outboxEvent.findFirst({ orderBy: { id: 'desc' }, select: { id: true } });
-    await prisma.telegramNotifierCursor.create({ data: { name: RECEIPT_CURSOR, lastId: latest?.id ?? 0n } });
+    await prisma.telegramNotifierCursor.create({ data: { name: cursorName(RECEIPT_CURSOR, options), lastId: latest?.id ?? 0n } });
     return;
   }
   const events = await prisma.outboxEvent.findMany({
@@ -213,22 +237,22 @@ async function pollPositionReceipts(options: NotifierOptions) {
           ? `<a href="${new URL(`/tx/${payload.transactionHash}`, options.explorerUrl).toString()}">View transaction</a>`
           : `Transaction <code>${payload.transactionHash}</code>`;
         const lines = [
-          tail ? '<b>Tail position confirmed</b>' : '<b>Position confirmed</b>',
+          `${tail ? '<b>Tail position confirmed</b>' : '<b>Position confirmed</b>'}${chainLabel(options)}`,
           pair ? `${escapeHtml(pair)} · position #${payload.positionId}` : `Position #${payload.positionId}`,
           txLine,
         ];
-        const markup = new InlineKeyboard().webApp('Manage position', new URL('/tg/positions', options.webBaseUrl).toString());
+        const markup = new InlineKeyboard().webApp('Manage position', appLink(options, '/tg/positions'));
         const canAsk = !callout && !tail;
         if (canAsk) {
           if (user.xId) {
             lines.push('', 'Post this position as a callout?');
             markup
               .row()
-              .webApp('Yes', new URL(`/tg/positions?post=${payload.positionId}`, options.webBaseUrl).toString())
+              .webApp('Yes', appLink(options, `/tg/positions?post=${payload.positionId}`))
               .text('Not now', 'rc:no');
           } else {
             lines.push('', 'Link your X account to post this position as a callout.');
-            markup.row().webApp('Link X', new URL('/tg/start', options.webBaseUrl).toString());
+            markup.row().webApp('Link X', appLink(options, '/tg/start'));
           }
         }
         await deliver(options, {
@@ -241,7 +265,7 @@ async function pollPositionReceipts(options: NotifierOptions) {
         });
       }
     }
-    await prisma.telegramNotifierCursor.update({ where: { name: RECEIPT_CURSOR }, data: { lastId: event.id } });
+    await prisma.telegramNotifierCursor.update({ where: { name: cursorName(RECEIPT_CURSOR, options) }, data: { lastId: event.id } });
   }
 }
 
@@ -291,14 +315,15 @@ async function pollRangeChanges(options: NotifierOptions) {
       kind,
       dedupKey: `tg:range:${position.chainId}:${position.id}:${inRange ? 'in' : 'out'}:${Date.now() - (Date.now() % RANGE_INTERVAL_MS)}`,
       text: inRange
-        ? `Your position #${position.id} is back in range.`
-        : `Your position #${position.id} is out of range and no longer earning fees.`,
+        ? `Your position #${position.id}${chainLabel(options)} is back in range.`
+        : `Your position #${position.id}${chainLabel(options)} is out of range and no longer earning fees.`,
       button: { label: 'Manage position', path: '/tg/positions' },
     });
   }
 }
 
-export function startNotifier(options: NotifierOptions) {
+export function startNotifier(input: NotifierOptions | readonly NotifierOptions[]) {
+  const chains = Array.isArray(input) ? (input as readonly NotifierOptions[]) : [input as NotifierOptions];
   let stopped = false;
   const loop = async (name: string, intervalMs: number, task: () => Promise<void>) => {
     while (!stopped) {
@@ -310,9 +335,12 @@ export function startNotifier(options: NotifierOptions) {
       await sleep(intervalMs);
     }
   };
-  void loop('outbox', OUTBOX_INTERVAL_MS, () => pollTailedCalloutUpdates(options));
-  void loop('range', RANGE_INTERVAL_MS, () => pollRangeChanges(options));
-  void loop('receipts', OUTBOX_INTERVAL_MS, () => pollPositionReceipts(options));
+  for (const options of chains) {
+    const label = chainOf(options);
+    void loop(`outbox:${label}`, OUTBOX_INTERVAL_MS, () => pollTailedCalloutUpdates(options));
+    void loop(`range:${label}`, RANGE_INTERVAL_MS, () => pollRangeChanges(options));
+    void loop(`receipts:${label}`, OUTBOX_INTERVAL_MS, () => pollPositionReceipts(options));
+  }
   return () => {
     stopped = true;
   };

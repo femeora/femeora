@@ -1,3 +1,4 @@
+import { DEFAULT_CHAIN_SLUG, type ChainSlug } from '@fomeora/types';
 import { InlineKeyboard } from 'grammy';
 
 import { escapeHtml } from './pools.js';
@@ -17,10 +18,12 @@ export function parseCalloutId(input: string): string | null {
   return UUID.exec(input)?.[0]?.toLowerCase() ?? null;
 }
 
-export function createCalloutClient(input: { apiBaseUrl: string; fetchImpl?: typeof fetch }) {
+export function createCalloutClient(input: { apiBaseUrl: string; chain?: ChainSlug; fetchImpl?: typeof fetch }) {
   const doFetch = input.fetchImpl ?? fetch;
+  // Non-default chains are served under `/<slug>/v1/*`.
+  const prefix = input.chain && input.chain !== DEFAULT_CHAIN_SLUG ? `/${input.chain}` : '';
   const get = async (path: string): Promise<unknown> => {
-    const response = await doFetch(new URL(path, input.apiBaseUrl), {
+    const response = await doFetch(new URL(`${prefix}${path}`, input.apiBaseUrl), {
       headers: { accept: 'application/json' },
       signal: AbortSignal.timeout(6_000),
     });
@@ -55,7 +58,7 @@ function badges(callout: CardCallout) {
  * A callout card: the rendered OG image as a photo, the caller's own words, honest anti-shill badges,
  * and buttons that only open femeora.tech or the Mini App. Mini App buttons work in private chats only.
  */
-export function buildCalloutCard(callout: CardCallout, webBaseUrl: string) {
+export function buildCalloutCard(callout: CardCallout, webBaseUrl: string, chain: ChainSlug = DEFAULT_CHAIN_SLUG) {
   const publicUrl = new URL(`/c/${callout.id}`, webBaseUrl).toString();
   const photo = new URL(`/c/${callout.id}/opengraph-image`, webBaseUrl).toString();
   const lines = [`<b>@${escapeHtml(callout.user.handle)}</b>`];
@@ -67,7 +70,7 @@ export function buildCalloutCard(callout: CardCallout, webBaseUrl: string) {
   const share = new URL('https://x.com/intent/post');
   share.searchParams.set('url', publicUrl);
   const keyboard = new InlineKeyboard()
-    .webApp('Tail', new URL(`/tg/callouts?pool=${callout.pool.address}&tail=${callout.id}`, webBaseUrl).toString())
+    .webApp('Tail', new URL(`/tg/callouts?pool=${callout.pool.address}&tail=${callout.id}${chain === DEFAULT_CHAIN_SLUG ? '' : `&chain=${chain}`}`, webBaseUrl).toString())
     .url('View', publicUrl)
     .url('Share to X', share.toString());
   return { photo, caption: lines.join('\n').slice(0, 1_024), keyboard };
