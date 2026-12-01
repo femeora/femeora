@@ -12,6 +12,7 @@ import Fastify from 'fastify';
 import { registerChainRoutes } from './chain-routes.js';
 import { SESSION_COOKIE_NAME } from './core/auth/session.js';
 import { createApiChainClient } from './core/chain-client.js';
+import { describeChainHealth } from './core/chain-health.js';
 import { OutboxWakeup, pruneOutboxEvents } from './core/realtime/outbox.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerTelegramRoutes } from './routes/telegram.js';
@@ -118,27 +119,36 @@ export async function createServer(environment = loadApiEnvironment()) {
     return payload;
   });
 
+  // The extra chain is listed only when this process serves it, so Robinhood-only deployments
+  // report exactly what they did before. `status` and `indexer` keep describing the home chain.
+  const servedChains = [
+    { slug: chainById(environment.CHAIN_ID)?.slug ?? 'robinhood', chainId: environment.CHAIN_ID },
+    ...(environment.PLASMA_RPC_URL && environment.CHAIN_ID !== PLASMA_CHAIN_ID
+      ? [{ slug: CHAINS.plasma.slug, chainId: PLASMA_CHAIN_ID }]
+      : []),
+  ];
+
   app.get('/health', async (_request, reply) => {
     try {
-      const health = await prisma.indexerHealth.findUnique({
-        where: { chainId: environment.CHAIN_ID },
+      const rows = await prisma.indexerHealth.findMany({
+        where: { chainId: { in: servedChains.map(chain => chain.chainId) } },
       });
-      const fresh = health ? Date.now() - health.updatedAt.getTime() < 5 * 60 * 1_000 : false;
+      const byChain = new Map(rows.map(row => [row.chainId, row]));
+      const home = describeChainHealth(byChain.get(environment.CHAIN_ID) ?? null);
       return {
-        status: health?.status === 'healthy' && fresh ? 'ok' : 'degraded',
+        status: home.status,
         database: 'ok',
         chainId: environment.CHAIN_ID,
-        indexer: health
+        indexer: home.indexer,
+        ...(servedChains.length > 1
           ? {
-              status: health.status,
-              latestBlock: health.latestBlock.toString(),
-              safeBlock: health.safeBlock.toString(),
-              lastIndexedBlock: health.lastIndexedBlock?.toString() ?? null,
-              lagBlocks: health.lagBlocks.toString(),
-              lastSuccessAt: health.lastSuccessAt?.toISOString() ?? null,
-              fresh,
+              chains: servedChains.map(chain => ({
+                slug: chain.slug,
+                chainId: chain.chainId,
+                ...describeChainHealth(byChain.get(chain.chainId) ?? null),
+              })),
             }
-          : null,
+          : {}),
         timestamp: new Date().toISOString(),
       };
     } catch {
