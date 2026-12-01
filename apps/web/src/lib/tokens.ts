@@ -27,12 +27,19 @@ const TOKENS_BY_ADDRESS: Readonly<Record<string, TokenMeta>> = {
     name: 'Global Dollar',
     logo: '/tokens/usdg.png',
   },
+  // Plasma mainnet (chain 9745).
+  '0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb': {
+    symbol: 'USDT0',
+    name: 'USDT0',
+    logo: '/tokens/usdt0.png',
+  },
 };
 
 const TOKENS_BY_SYMBOL: Readonly<Record<string, TokenMeta>> = {
   ETH: { symbol: 'ETH', name: 'Ether', logo: '/tokens/eth.png' },
   WETH: { symbol: 'WETH', name: 'Wrapped Ether', logo: '/tokens/weth.png' },
   USDG: { symbol: 'USDG', name: 'Global Dollar', logo: '/tokens/usdg.png' },
+  USDT0: { symbol: 'USDT0', name: 'USDT0', logo: '/tokens/usdt0.png' },
 };
 
 export function tokenMeta(token: string): TokenMeta {
