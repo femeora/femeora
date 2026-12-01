@@ -17,6 +17,7 @@ import {
   calloutStatus,
   formatCalloutValue,
   heldLabel,
+  isStableCallout,
   rangeLabel,
   sideLabel,
   type Callout,
@@ -24,6 +25,7 @@ import {
 import { useCallouts } from '../store';
 
 import { ClaimTailRewardsButton, TailPendingRewardLabel } from './ClaimTailRewardsButton';
+import { StableCalloutNotes } from './StableCalloutNotes';
 
 const STATUS = {
   'in-range': { label: 'In range', tone: 'up' },
@@ -129,6 +131,8 @@ export function CalloutCard({ callout, preview = false }: CalloutCardProps) {
         {callout.oppositeSide ? <Chip tone="down">Also selling above</Chip> : null}
         <IntegritySignals callout={callout} />
       </div>
+
+      {isStableCallout(callout) ? <StableCalloutNotes callout={callout} /> : null}
 
       <div className="t-label flex items-center justify-between gap-3 border-t border-line px-3.5 py-2 text-muted">
         <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
