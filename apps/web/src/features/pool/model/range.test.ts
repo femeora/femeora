@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { binCount, DEFAULT_POSITION_PRESET_ID, fitRangeToBinLimit, PRESETS, rangeBinBounds, snapRangeBound } from './range';
+import { binCount, DEFAULT_POSITION_PRESET_ID, fitRangeToBinLimit, PRESETS, rangeBinBounds, snapRangeBound, STABLE_PRESETS } from './range';
 
 test('defaults to a two-sided range around the active price', () => {
   const preset = PRESETS.find(item => item.id === DEFAULT_POSITION_PRESET_ID);
@@ -48,4 +48,12 @@ test('converts the visible percentage range to exact inclusive contract bins', (
   const bounds = rangeBinBounds(746, { minPct: -7, maxPct: 8 }, 25);
   assert.deepEqual(bounds, { lowerBin: 717, upperBin: 776 });
   assert.equal(bounds.upperBin - bounds.lowerBin + 1, binCount({ minPct: -7, maxPct: 8 }, 25));
+});
+
+test('stable presets stay within the bin cap once fitted to a 1 bp pool', () => {
+  for (const preset of STABLE_PRESETS) {
+    const fitted = fitRangeToBinLimit(preset, 1);
+    assert.ok(binCount(fitted, 1) <= 61, `${preset.id} exceeds the 61-bin cap`);
+    assert.ok(binCount(fitted, 1) > 0, `${preset.id} fits no bins`);
+  }
 });

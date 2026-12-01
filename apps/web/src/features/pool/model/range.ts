@@ -11,7 +11,7 @@ export interface RangeInput {
 }
 
 export interface Preset extends RangeInput {
-  id: 'buy-the-dip' | 'sell-into-strength' | 'fee-farm';
+  id: 'buy-the-dip' | 'sell-into-strength' | 'fee-farm' | 'peg-farm' | 'depeg-buyer' | 'peg-defender';
   label: string;
   shape: BinShape;
   hint: string;
@@ -49,6 +49,40 @@ export const PRESETS: readonly Preset[] = [
     hint: 'Two-sided around price',
   },
 ];
+
+/**
+ * Stable-pair presets (Plasma brief 3.2), used on tight-bin pools. Ranges are percentages from the
+ * peg and are fitted to the 61-bin cap per bin step, so wide presets shrink on 1 bp pools.
+ */
+export const STABLE_PRESETS: readonly Preset[] = [
+  {
+    id: 'peg-farm',
+    label: 'Peg farm',
+    shape: 'curve',
+    minPct: -0.1,
+    maxPct: 0.1,
+    hint: 'Tight, two-sided around the peg',
+  },
+  {
+    id: 'depeg-buyer',
+    label: 'Depeg buyer',
+    shape: 'bid-ask',
+    minPct: -0.5,
+    maxPct: -0.1,
+    hint: 'Quote-side bids below the peg',
+  },
+  {
+    id: 'peg-defender',
+    label: 'Peg defender',
+    shape: 'spot',
+    minPct: -1,
+    maxPct: 1,
+    hint: 'Wide and even, capped by bin limit',
+  },
+];
+
+/** Stable presets apply to tight-bin pools only; wider bin steps belong to volatile pairs. */
+export const STABLE_POOL_MAX_BIN_STEP_BPS = 5;
 
 /**
  * DLMM single-sided rule (brief 9.1): bins below the active bin hold only the
@@ -127,13 +161,25 @@ export function rangeError(range: RangeInput, binStepBps: number): string | null
   return null;
 }
 
+/**
+ * Granularity of range bounds in percent. Volatile pairs use whole percents; tight-bin stable pools
+ * need hundredths, because a whole percent is already 100 bins at 1 bp and exceeds the 61-bin cap.
+ */
+export function rangeUnit(binStepBps: number): number {
+  return binStepBps <= STABLE_POOL_MAX_BIN_STEP_BPS ? 0.01 : 1;
+}
+
+const toUnit = (value: number, unit: number, round: (n: number) => number) =>
+  unit === 1 ? round(value) : Number((round(value / unit) * unit).toFixed(2));
+
 /** Keep a strategy centered while fitting the PositionManager batch limit. */
 export function fitRangeToBinLimit(range: RangeInput, binStepBps: number): RangeInput {
-  let minPct = Math.round(range.minPct);
-  let maxPct = Math.round(range.maxPct);
+  const unit = rangeUnit(binStepBps);
+  let minPct = toUnit(range.minPct, unit, Math.round);
+  let maxPct = toUnit(range.maxPct, unit, Math.round);
   while (binCount({ minPct, maxPct }, binStepBps) > RANGE_LIMITS.maxBins) {
-    if (Math.abs(minPct) >= Math.abs(maxPct)) minPct += 1;
-    else maxPct -= 1;
+    if (Math.abs(minPct) >= Math.abs(maxPct)) minPct = toUnit(minPct + unit, unit, Math.round);
+    else maxPct = toUnit(maxPct - unit, unit, Math.round);
   }
   return { minPct, maxPct };
 }
@@ -154,17 +200,24 @@ export function snapRangeBound(
   binStepBps: number,
 ): number {
   if (!Number.isFinite(requestedPct) || binStepBps <= 0) return range[bound];
-  let value = Math.round(
+  const unit = rangeUnit(binStepBps);
+  let value = toUnit(
     Math.min(RANGE_LIMITS.maxPct, Math.max(RANGE_LIMITS.minPct, requestedPct)),
+    unit,
+    Math.round
   );
   if (bound === 'minPct') {
-    value = Math.min(value, Math.ceil(range.maxPct) - 1);
-    while (binCount({ minPct: value, maxPct: range.maxPct }, binStepBps) > RANGE_LIMITS.maxBins) value += 1;
+    value = Math.min(value, toUnit(range.maxPct, unit, Math.ceil) - unit);
+    while (binCount({ minPct: value, maxPct: range.maxPct }, binStepBps) > RANGE_LIMITS.maxBins) {
+      value = toUnit(value + unit, unit, Math.round);
+    }
   } else {
-    value = Math.max(value, Math.floor(range.minPct) + 1);
-    while (binCount({ minPct: range.minPct, maxPct: value }, binStepBps) > RANGE_LIMITS.maxBins) value -= 1;
+    value = Math.max(value, toUnit(range.minPct, unit, Math.floor) + unit);
+    while (binCount({ minPct: range.minPct, maxPct: value }, binStepBps) > RANGE_LIMITS.maxBins) {
+      value = toUnit(value - unit, unit, Math.round);
+    }
   }
-  return value;
+  return toUnit(value, unit, Math.round);
 }
 
 /** Human-readable single-side quote, single-side token, or two-sided label. */

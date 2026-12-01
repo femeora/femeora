@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useToast } from '@/components/feedback/toast';
 import { Button } from '@/components/ui/Button';
+import { readNativeBalance } from '@/features/wallet/adapter';
 import { useWallet } from '@/features/wallet/store';
 import { TransactionExecutionError } from '@/features/wallet/transactionError';
 
@@ -14,8 +15,8 @@ interface TxButtonProps {
   pendingLabel?: string;
 }
 
-const transactionError = (error: string | null) => {
-  if (error === 'INSUFFICIENT_GAS_BALANCE') return 'Insufficient ETH for value and estimated gas';
+const transactionError = (error: string | null, nativeSymbol = 'ETH') => {
+  if (error === 'INSUFFICIENT_GAS_BALANCE') return `Insufficient ${nativeSymbol} for value and estimated gas`;
   if (error === 'GAS_ESTIMATE_FAILED') return 'Gas estimate failed; transaction was not opened';
   if (error === 'TRANSACTION_REJECTED') return 'Transaction rejected in wallet';
   if (error === 'APPROVAL_REVERTED') return 'Approval reverted on-chain';
@@ -32,6 +33,24 @@ export function TxButton({ label, error, onExecute, pendingLabel = 'Checking bal
   const showResult = useToast(state => state.show);
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [lacksGas, setLacksGas] = useState(false);
+  const nativeSymbol = config?.nativeCurrency.symbol ?? 'ETH';
+  const onChain = Boolean(account && config && chainId === config.chainId);
+
+  // Swaps and liquidity are contract calls, so they always need the native token for gas.
+  useEffect(() => {
+    if (!account || !onChain) {
+      setLacksGas(false);
+      return;
+    }
+    let cancelled = false;
+    void readNativeBalance(account).then(balance => {
+      if (!cancelled) setLacksGas(balance === 0n);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [account, onChain, pending]);
 
   if (config && !config.protocolDeployed) {
     return <Button variant="primary" block disabled>Protocol deployment pending</Button>;
@@ -66,7 +85,7 @@ export function TxButton({ label, error, onExecute, pendingLabel = 'Checking bal
     } catch (cause) {
       const nextError = cause instanceof Error ? cause.message : 'TRANSACTION_FAILED';
       setActionError(nextError);
-      showResult(transactionError(nextError) ?? 'Transaction failed.', {
+      showResult(transactionError(nextError, nativeSymbol) ?? 'Transaction failed.', {
         title: 'Transaction failed',
         tone: 'error',
         ...(cause instanceof TransactionExecutionError ? { transactionHash: cause.transactionHash } : {}),
@@ -77,8 +96,15 @@ export function TxButton({ label, error, onExecute, pendingLabel = 'Checking bal
     }
   };
   return (
-    <Button variant="primary" block disabled={Boolean(error) || pending} onClick={() => void execute()}>
-      {pending ? pendingLabel : (transactionError(actionError) ?? error ?? label)}
-    </Button>
+    <>
+      {lacksGas ? (
+        <p className="mb-2 text-sm text-signal" role="status">
+          You need a little {nativeSymbol} for gas to send this transaction.
+        </p>
+      ) : null}
+      <Button variant="primary" block disabled={Boolean(error) || pending} onClick={() => void execute()}>
+        {pending ? pendingLabel : (transactionError(actionError, nativeSymbol) ?? error ?? label)}
+      </Button>
+    </>
   );
 }

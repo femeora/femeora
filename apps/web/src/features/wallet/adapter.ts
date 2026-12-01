@@ -277,6 +277,20 @@ export async function disconnectWallet(provider = injectedProvider()): Promise<v
 /** Backwards-compatible injected disconnect used by adapter unit tests and older callers. */
 export const disconnectInjectedWallet = disconnectWallet;
 
+/** Native gas-token balance in wei, or null when the wallet cannot answer. */
+export async function readNativeBalance(
+  account: `0x${string}`,
+  provider = injectedProvider()
+): Promise<bigint | null> {
+  if (!provider) return null;
+  try {
+    const value = await provider.request({ method: 'eth_getBalance', params: [account, 'latest'] });
+    return typeof value === 'string' && /^0x[0-9a-fA-F]+$/.test(value) ? BigInt(value) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function readErc20Balance(
   token: string,
   account: `0x${string}`,

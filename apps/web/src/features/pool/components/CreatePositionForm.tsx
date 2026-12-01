@@ -24,7 +24,17 @@ import { executePreparedPosition } from '../model/executePosition';
 import { formatCompactUsd, formatUnit, toUnit, type ValueUnit } from '../model/format';
 import { fromContractBinBounds, toContractAmounts, toContractBinBounds, toContractRange } from '../model/orientation';
 import type { Pool } from '../model/pool';
-import { applyPct, fitRangeToBinLimit, PRESETS, pricePosition, sideLabel, snapRangeBound } from '../model/range';
+import {
+  applyPct,
+  fitRangeToBinLimit,
+  PRESETS,
+  pricePosition,
+  rangeUnit,
+  sideLabel,
+  snapRangeBound,
+  STABLE_POOL_MAX_BIN_STEP_BPS,
+  STABLE_PRESETS,
+} from '../model/range';
 
 import { AmountField } from './AmountField';
 import { BinsPreview } from './BinsPreview';
@@ -170,7 +180,7 @@ export function CreatePositionForm({ pool, unit, position }: CreatePositionFormP
       {!damm ? <><div className="flex flex-col gap-2">
         <span className="t-label text-muted">Presets</span>
         <div className="grid grid-cols-3 gap-2">
-          {PRESETS.map(preset => (
+          {(pool.binStepBps <= STABLE_POOL_MAX_BIN_STEP_BPS ? STABLE_PRESETS : PRESETS).map(preset => (
             <button
               key={preset.id}
               type="button"
@@ -216,6 +226,7 @@ export function CreatePositionForm({ pool, unit, position }: CreatePositionFormP
           valueLabel={at(draft.minPct)}
           sliderMin={-90}
           sliderMax={100}
+          unit={rangeUnit(pool.binStepBps)}
           onChange={value => updateRange('minPct', value)}
         />
         <RangeField
@@ -224,6 +235,7 @@ export function CreatePositionForm({ pool, unit, position }: CreatePositionFormP
           valueLabel={at(draft.maxPct)}
           sliderMin={-90}
           sliderMax={200}
+          unit={rangeUnit(pool.binStepBps)}
           onChange={value => updateRange('maxPct', value)}
         />
       </div>

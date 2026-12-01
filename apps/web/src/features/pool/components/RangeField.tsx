@@ -11,6 +11,8 @@ interface RangeFieldProps {
   valueLabel: string;
   sliderMin: number;
   sliderMax: number;
+  /** Granularity in percent; 1 for whole percents, 0.01 for tight-bin stable pools. */
+  unit?: number;
   onChange: (pct: number) => void;
 }
 
@@ -21,21 +23,24 @@ export function RangeField({
   valueLabel,
   sliderMin,
   sliderMax,
+  unit = 1,
   onChange,
 }: RangeFieldProps) {
   const id = useId();
-  const [input, setInput] = useState(String(Math.round(pct)));
+  const show = (value: number) => (unit < 1 ? value.toFixed(2) : String(Math.round(value)));
+  const [input, setInput] = useState(show(pct));
   const [editing, setEditing] = useState(false);
 
   useEffect(() => {
-    if (!editing) setInput(String(Math.round(pct)));
-  }, [editing, pct]);
+    if (!editing) setInput(show(pct));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing, pct, unit]);
 
   const commit = () => {
-    const next = Number.parseInt(input, 10);
+    const next = unit < 1 ? Number.parseFloat(input) : Number.parseInt(input, 10);
     setEditing(false);
     if (Number.isFinite(next)) onChange(next);
-    else setInput(String(Math.round(pct)));
+    else setInput(show(pct));
   };
 
   return (
@@ -50,21 +55,22 @@ export function RangeField({
         <input
           id={id}
           type="number"
-          inputMode="numeric"
-          step={1}
+          inputMode={unit < 1 ? 'decimal' : 'numeric'}
+          step={unit}
           value={input}
           onFocus={event => {
             setEditing(true);
             event.currentTarget.select();
           }}
           onChange={event => {
-            if (/^-?\d*$/.test(event.target.value)) setInput(event.target.value);
+            const pattern = unit < 1 ? /^-?\d*\.?\d{0,2}$/ : /^-?\d*$/;
+            if (pattern.test(event.target.value)) setInput(event.target.value);
           }}
           onBlur={commit}
           onKeyDown={event => {
             if (event.key === 'Enter') event.currentTarget.blur();
             if (event.key === 'Escape') {
-              setInput(String(Math.round(pct)));
+              setInput(show(pct));
               event.currentTarget.blur();
             }
           }}
@@ -73,12 +79,12 @@ export function RangeField({
         <input
           type="range"
           aria-label={`${label} slider`}
-          aria-valuetext={formatPct(pct, 0)}
+          aria-valuetext={formatPct(pct, unit < 1 ? 2 : 0)}
           min={sliderMin}
           max={sliderMax}
-          step={1}
-          value={Math.min(sliderMax, Math.max(sliderMin, Math.round(pct)))}
-          onChange={event => onChange(Number.parseInt(event.target.value, 10))}
+          step={unit}
+          value={Math.min(sliderMax, Math.max(sliderMin, unit < 1 ? pct : Math.round(pct)))}
+          onChange={event => onChange(unit < 1 ? Number.parseFloat(event.target.value) : Number.parseInt(event.target.value, 10))}
           className="h-11 flex-1 accent-[rgb(var(--signal))]"
         />
       </div>
