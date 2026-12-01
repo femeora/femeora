@@ -40,6 +40,7 @@ const TOKENS_BY_SYMBOL: Readonly<Record<string, TokenMeta>> = {
   WETH: { symbol: 'WETH', name: 'Wrapped Ether', logo: '/tokens/weth.png' },
   USDG: { symbol: 'USDG', name: 'Global Dollar', logo: '/tokens/usdg.png' },
   USDT0: { symbol: 'USDT0', name: 'USDT0', logo: '/tokens/usdt0.png' },
+  XPL: { symbol: 'XPL', name: 'Plasma', logo: '/tokens/xpl.png' },
 };
 
 export function tokenMeta(token: string): TokenMeta {
