@@ -21,11 +21,22 @@ export const fomeoraDeployments = {
     "feeSplitter": "0xa477AC4712C5847218768D42127ac5a8287A7FaD",
     "dlmmLens": "0x9E5463DD55aC3c5F24912aD388e07C98F18B4c79"
   },
+  [9745]: {
+    "poolRegistry": "0x1F2C89D05c54b07aeDF82dE7a6ED62952c1a303a",
+    "poolFactory": "0x9Ca62e4bD99c8E33a15F75CABBa91119B626CfA0",
+    "dammPoolDeployer": "0x47B7647E52b4310f3F087Abbc7195B1eb37E80D7",
+    "dlmmPoolV2Deployer": "0xf76E2eD127e1749F17246D0a7aD28196c9823D5C",
+    "positionManagerV2": "0x87F4C7Ea9D2Fb14c0A63e3aAf0F93987dbE159A3",
+    "swapRouter": "0xA114ABCfE3DEda64fEfB395e9C6f3eb2A5CD2058",
+    "feeSplitter": "0x36f3703A1269f109FD40197bdC7bD8d98d3f407F",
+    "dlmmLens": "0xd28E1cDcdfAf10edA5016393BD8E097414D948C8"
+  },
 } as const;
 
 export const fomeoraDeploymentStartBlocks = {
   [46630]: 156689900n,
   [4663]: 121869016n,
+  [9745]: 39113835n,
 } as const;
 
 export type FomeoraChainId = keyof typeof fomeoraDeployments;
