@@ -1,14 +1,17 @@
 'use client';
 
+import type { ChainSlug } from '@fomeora/types';
 import { useCallback, useEffect, useState } from 'react';
 
 import { openApiEventStream } from '@/lib/api/realtime';
 
-export function useFeedRealtime(refresh: () => Promise<unknown>) {
+/** One stream per chain; with no chains given it follows the visitor's chain cookie. */
+export function useFeedRealtime(refresh: () => Promise<unknown>, chains: readonly ChainSlug[] = []) {
   const [pendingIds, setPendingIds] = useState<string[]>([]);
   const [streamError, setStreamError] = useState<string | null>(null);
-  useEffect(() => openApiEventStream('/v1/feed/stream', {
-    onMessage: message => {
+  const chainKey = chains.join(',');
+  useEffect(() => {
+    const onMessage = (message: Parameters<Parameters<typeof openApiEventStream>[1]['onMessage']>[0]) => {
       if (message.topic === 'callout.new' && message.aggregateId) {
         setPendingIds(current => current.includes(message.aggregateId!) ? current : [message.aggregateId!, ...current]);
         return;
@@ -21,9 +24,14 @@ export function useFeedRealtime(refresh: () => Promise<unknown>) {
       if (message.topic === 'launch.new' || message.topic === 'launch.progress' || message.topic === 'launch.revenue' || message.topic === 'launch.graduated') {
         void refresh();
       }
-    },
-    onError: error => setStreamError(error.message),
-  }), [refresh]);
+    };
+    const onError = (error: Error) => setStreamError(error.message);
+    const targets: (ChainSlug | undefined)[] = chainKey ? (chainKey.split(',') as ChainSlug[]) : [undefined];
+    const closers = targets.map(chain =>
+      openApiEventStream('/v1/feed/stream', { onMessage, onError, ...(chain ? { chain } : {}) })
+    );
+    return () => closers.forEach(close => close());
+  }, [refresh, chainKey]);
   const release = useCallback(async () => {
     await refresh();
     setPendingIds([]);

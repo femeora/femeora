@@ -6,6 +6,8 @@ import {ProtocolTimelock} from "../src/access/ProtocolTimelock.sol";
 interface TimelockDeployVm {
     function envAddress(string calldata name) external view returns (address);
     function envString(string calldata name) external view returns (string memory);
+    function envOr(string calldata name, string calldata defaultValue) external view returns (string memory);
+    function envOr(string calldata name, uint256 defaultValue) external view returns (uint256);
     function envUint(string calldata name) external view returns (uint256);
     function envBool(string calldata name) external view returns (bool);
     function addr(uint256 privateKey) external view returns (address);
@@ -33,7 +35,11 @@ contract DeployTimelock {
         bool isTestnet = keccak256(bytes(network)) == keccak256("testnet");
         bool isMainnet = keccak256(bytes(network)) == keccak256("mainnet");
         require(isTestnet || isMainnet, "invalid network");
-        require(block.chainid == (isTestnet ? 46_630 : 4_663), "chain mismatch");
+        // Mainnet deployments target Robinhood Chain (4663) by default, or Plasma (9745) through CHAIN_ID.
+        uint256 expectedChainId = isTestnet ? 46_630 : vm.envOr("CHAIN_ID", uint256(4_663));
+        require(isTestnet || expectedChainId == 4_663 || expectedChainId == 9_745, "unsupported chain");
+        require(block.chainid == expectedChainId, "chain mismatch");
+        string memory manifest = vm.envOr("DEPLOYMENT_MANIFEST_NAME", network);
         require(!isMainnet || vm.envBool("MAINNET_DEPLOYMENT_APPROVED"), "mainnet locked");
         uint256 deployerPrivateKey = vm.envUint("DEPLOYER_PRIVATE_KEY");
         address deployer = vm.envAddress("DEPLOYER_ADDRESS");
@@ -52,7 +58,7 @@ contract DeployTimelock {
         vm.serializeUint(key, "minimumDelaySeconds", FOMEORA_TIMELOCK_DELAY);
         string memory json = vm.serializeAddress(key, "protocolTimelock", address(timelock));
         if (vm.envBool("WRITE_TIMELOCK_MANIFEST")) {
-            vm.writeJson(json, string.concat(vm.projectRoot(), "/deployments/", network, "-governance.json"));
+            vm.writeJson(json, string.concat(vm.projectRoot(), "/deployments/", manifest, "-governance.json"));
         }
     }
 }

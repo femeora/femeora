@@ -1,6 +1,6 @@
 'use client';
 
-import { ApiRealtimeEventSchema, type ApiRealtimeEvent } from '@fomeora/types';
+import { ApiRealtimeEventSchema, type ApiRealtimeEvent, type ChainSlug } from '@fomeora/types';
 
 import { chainApiPath, readBrowserChain } from '@/lib/chain';
 
@@ -10,6 +10,8 @@ export type ApiRealtimeMessage = ApiRealtimeEvent & {
 };
 
 export type ApiEventStreamOptions = {
+  /** Pins the stream to one chain instead of the visitor's chain cookie. */
+  chain?: ChainSlug;
   onMessage: (message: ApiRealtimeMessage) => void;
   onError?: (error: Error) => void;
 };
@@ -20,7 +22,7 @@ export function openApiEventStream(path: string, options: ApiEventStreamOptions)
     throw new Error('INVALID_API_STREAM_PATH');
   }
 
-  const source = new EventSource(`/api${chainApiPath(path, readBrowserChain())}`, { withCredentials: true });
+  const source = new EventSource(`/api${chainApiPath(path, options.chain ?? readBrowserChain())}`, { withCredentials: true });
   const topics = [
     'callout.new', 'callout.update', 'callout.stats', 'pool.swap', 'pool.cap', 'pool.reference',
     'position.created', 'position.increased', 'position.decreased', 'position.closed', 'position.transferred',

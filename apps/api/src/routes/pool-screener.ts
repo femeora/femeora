@@ -76,10 +76,13 @@ function toNumber(value: string | null) {
   return value === null ? null : Number(value);
 }
 
-let cache: { expiresAt: number; chainId: number; rows: ScreenerRow[] } | null = null;
+// One entry per chain: alternating requests from two chains must not evict each other, because a
+// miss recomputes every row with heavy database reads.
+const rowCache = new Map<number, { expiresAt: number; rows: ScreenerRow[] }>();
 
 async function loadRows(chainId: number): Promise<ScreenerRow[]> {
-  if (cache && cache.chainId === chainId && cache.expiresAt > Date.now()) return cache.rows;
+  const cached = rowCache.get(chainId);
+  if (cached && cached.expiresAt > Date.now()) return cached.rows;
   const now = Date.now();
   const cutoff = new Date(now - DAY_MS);
   const pools = await prisma.pool.findMany({
@@ -182,7 +185,7 @@ async function loadRows(chainId: number): Promise<ScreenerRow[]> {
       crowding: 'unavailable',
     };
   });
-  cache = { expiresAt: now + CACHE_TTL_MS, chainId, rows };
+  rowCache.set(chainId, { expiresAt: now + CACHE_TTL_MS, rows });
   return rows;
 }
 

@@ -3,8 +3,8 @@ set -euo pipefail
 
 network="${1:-}"
 operation="${2:-}"
-# Optional third argument selects the chain served by the mainnet environment. `plasma` is supported
-# for `deploy` only and reads PLASMA_RPC_URL from .env.mainnet.
+# Optional third argument selects the chain served by the mainnet environment. `plasma` supports
+# deploy, safe, timelock, prepare-handover and verify-handover and reads PLASMA_RPC_URL from .env.mainnet.
 chain="${3:-}"
 if [[ "$network" != "testnet" && "$network" != "mainnet" ]]; then
   echo "usage: ./script/run-network-script.sh <testnet|mainnet> <deploy|safe|timelock|prepare-handover|verify-handover|prepare-accounting|prepare-accounting-schedule|create-initial-pool|prepare-swap-migration|prepare-swap-migration-schedule|verify-swap-migration|prepare-tail-fee-migration|prepare-tail-fee-schedule|verify-tail-fee-migration|prepare-launchpad-shares|prepare-launchpad-shares-schedule|verify-launchpad-shares|deploy-fem-buyback|prepare-fem-buyback-schedule|verify-fem-buyback|deploy-prediction-markets|verify-prediction-markets>" >&2
@@ -35,11 +35,22 @@ if [[ -z "${RPC_URL:-}" ]]; then
   exit 1
 fi
 if [[ "$chain" == "plasma" ]]; then
-  [[ "$network" == "mainnet" && "$operation" == "deploy" ]] || { echo "plasma supports mainnet deploy only" >&2; exit 1; }
+  case "$operation" in
+    deploy|safe|timelock|prepare-handover|verify-handover) ;;
+    *) echo "plasma supports deploy, safe, timelock, prepare-handover and verify-handover only" >&2; exit 1 ;;
+  esac
+  [[ "$network" == "mainnet" ]] || { echo "plasma runs on mainnet only" >&2; exit 1; }
   [[ -n "${PLASMA_RPC_URL:-}" ]] || { echo "PLASMA_RPC_URL is required" >&2; exit 1; }
   RPC_URL="$PLASMA_RPC_URL"
   export CHAIN_ID=9745
   export DEPLOYMENT_MANIFEST_NAME=plasma-mainnet
+  if [[ "$operation" == "timelock" ]]; then
+    # The timelock's proposer is the Plasma Safe written by the `safe` step, never Robinhood's.
+    safe_manifest="$contracts_root/deployments/plasma-mainnet-safe.json"
+    [[ -f "$safe_manifest" ]] || { echo "run the plasma safe step first (missing plasma-mainnet-safe.json)" >&2; exit 1; }
+    GOVERNANCE_SAFE_ADDRESS="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["address"])' "$safe_manifest")"
+    export GOVERNANCE_SAFE_ADDRESS
+  fi
 elif [[ -n "$chain" ]]; then
   echo "unsupported chain selector" >&2
   exit 1

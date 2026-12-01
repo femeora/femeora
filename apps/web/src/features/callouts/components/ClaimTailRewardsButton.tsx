@@ -1,6 +1,6 @@
 'use client';
 
-import { ApiTailPendingRewardsSchema, ApiTailRewardClaimPreparationSchema } from '@fomeora/types';
+import { ApiTailPendingRewardsSchema, ApiTailRewardClaimPreparationSchema, chainById } from '@fomeora/types';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { formatUnits } from 'viem';
@@ -13,6 +13,7 @@ import { useWallet } from '@/features/wallet/store';
 import { TransactionExecutionError } from '@/features/wallet/transactionError';
 import { browserApiRequest } from '@/lib/api/client';
 import { useApiResource } from '@/lib/api/useApiResource';
+import { readBrowserChain } from '@/lib/chain';
 
 import type { Callout } from '../model/callout';
 
@@ -43,7 +44,10 @@ export function ClaimTailRewardsButton({ callout }: { callout: Callout }) {
   const [pending, setPending] = useState(false);
   const ownsCallout = wallet.account?.toLowerCase() === callout.owner.toLowerCase();
 
-  if (!ownsCallout || callout.closed || callout.tailers === 0) return null;
+  // Claiming signs on the callout's own chain; from another chain's feed, open the callout page first.
+  const onOtherChain = chainById(callout.pool.chainId)?.slug !== readBrowserChain();
+
+  if (!ownsCallout || callout.closed || callout.tailers === 0 || onOtherChain) return null;
 
   const claim = async () => {
     if (!wallet.account) return;

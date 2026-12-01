@@ -7,6 +7,8 @@ import {PoolFactory} from "../src/core/PoolFactory.sol";
 
 interface GovernanceVerificationVm {
     function envString(string calldata name) external view returns (string memory);
+    function envOr(string calldata name, string calldata defaultValue) external view returns (string memory);
+    function envOr(string calldata name, uint256 defaultValue) external view returns (uint256);
     function projectRoot() external view returns (string memory);
     function readFile(string calldata path) external view returns (string memory);
     function parseJsonAddress(string calldata json, string calldata key) external pure returns (address);
@@ -22,10 +24,14 @@ contract VerifyGovernanceHandover {
         bool isTestnet = keccak256(bytes(network)) == keccak256("testnet");
         bool isMainnet = keccak256(bytes(network)) == keccak256("mainnet");
         require(isTestnet || isMainnet, "invalid network");
-        require(block.chainid == (isTestnet ? 46_630 : 4_663), "chain mismatch");
+        // Mainnet deployments target Robinhood Chain (4663) by default, or Plasma (9745) through CHAIN_ID.
+        uint256 expectedChainId = isTestnet ? 46_630 : vm.envOr("CHAIN_ID", uint256(4_663));
+        require(isTestnet || expectedChainId == 4_663 || expectedChainId == 9_745, "unsupported chain");
+        require(block.chainid == expectedChainId, "chain mismatch");
+        string memory manifest = vm.envOr("DEPLOYMENT_MANIFEST_NAME", network);
         string memory root = vm.projectRoot();
-        string memory deployment = vm.readFile(string.concat(root, "/deployments/", network, ".json"));
-        string memory governance = vm.readFile(string.concat(root, "/deployments/", network, "-governance.json"));
+        string memory deployment = vm.readFile(string.concat(root, "/deployments/", manifest, ".json"));
+        string memory governance = vm.readFile(string.concat(root, "/deployments/", manifest, "-governance.json"));
         address oldAdmin = vm.parseJsonAddress(deployment, ".contractAdmin");
         address oldUpgrader = vm.parseJsonAddress(deployment, ".contractUpgrader");
         address safe = vm.parseJsonAddress(governance, ".governanceSafe");

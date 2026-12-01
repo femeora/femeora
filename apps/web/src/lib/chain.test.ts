@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { chainApiPath, chainSlugFromParam, isGlobalApiPath, parseChainSlug } from './chain';
+import {
+  chainApiPath,
+  chainForApiPath,
+  chainSlugFromParam,
+  isGlobalApiPath,
+  parseChainSlug,
+  rememberCalloutChain,
+} from './chain';
 
 test('default chain keeps unprefixed API paths and other chains are prefixed', () => {
   assert.equal(chainApiPath('/v1/pools', 'robinhood'), '/v1/pools');
@@ -21,4 +28,13 @@ test('chain params accept slugs and numeric ids and reject unknown values', () =
   assert.equal(chainSlugFromParam('4663'), 'robinhood');
   assert.equal(chainSlugFromParam('1'), null);
   assert.equal(parseChainSlug('nope'), 'robinhood');
+});
+
+test('callout paths follow the chain the callout was loaded from', () => {
+  const id = '3f2b8c1e-5d4a-4b7e-9a10-2c6d8e9f0a11';
+  assert.equal(chainForApiPath(`/v1/callouts/${id}/like`), null);
+  rememberCalloutChain(id, 'plasma');
+  assert.equal(chainForApiPath(`/v1/callouts/${id}/like`), 'plasma');
+  assert.equal(chainForApiPath(`/v1/callouts/${id.toUpperCase()}`), 'plasma');
+  assert.equal(chainForApiPath('/v1/pools/0x1/stats'), null);
 });

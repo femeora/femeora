@@ -24,8 +24,9 @@ const requestSchema = z.object({
 const pairReferenceQuerySchema = z.object({ tokenA: address, tokenB: address }).strict();
 const ASSET_CACHE_PERSIST_INTERVAL_MS = 15 * 60_000;
 
-let onchainAssetPersistAttemptedAt = 0;
-let onchainAssetPersistPromise: Promise<void> | null = null;
+// Tracked per chain so one chain's refresh never delays or blocks another's.
+const onchainAssetPersistAttemptedAt = new Map<number, number>();
+const onchainAssetPersistPromise = new Map<number, Promise<void>>();
 let robinhoodAssetPersistAttemptedAt = 0;
 let robinhoodAssetPersistPromise: Promise<void> | null = null;
 
@@ -120,11 +121,11 @@ export async function registerPoolCreationRoutes(app: FastifyInstance, chainId: 
     }));
     const now = Date.now();
     if (
-      !onchainAssetPersistPromise
-      && now - onchainAssetPersistAttemptedAt >= ASSET_CACHE_PERSIST_INTERVAL_MS
+      !onchainAssetPersistPromise.has(chainId)
+      && now - (onchainAssetPersistAttemptedAt.get(chainId) ?? 0) >= ASSET_CACHE_PERSIST_INTERVAL_MS
     ) {
-      onchainAssetPersistAttemptedAt = now;
-      onchainAssetPersistPromise = prisma.$transaction(chainAssets.map(asset => prisma.assetCatalog.upsert({
+      onchainAssetPersistAttemptedAt.set(chainId, now);
+      const persist = prisma.$transaction(chainAssets.map(asset => prisma.assetCatalog.upsert({
         where: { chainId_address: { chainId, address: asset.address.toLowerCase() } },
         create: {
           chainId, address: asset.address.toLowerCase(), source: 'chain', symbol: asset.symbol,
@@ -138,8 +139,9 @@ export async function registerPoolCreationRoutes(app: FastifyInstance, chainId: 
         },
       })))
         .then(() => undefined)
-        .finally(() => { onchainAssetPersistPromise = null; });
-      void onchainAssetPersistPromise.catch(error => {
+        .finally(() => { onchainAssetPersistPromise.delete(chainId); });
+      onchainAssetPersistPromise.set(chainId, persist);
+      void persist.catch(error => {
         app.log.warn({ error }, 'Unable to refresh on-chain token supply cache');
       });
     }

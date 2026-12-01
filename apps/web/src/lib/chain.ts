@@ -27,6 +27,21 @@ export function chainApiPath(path: string, slug: ChainSlug): string {
   return `/${slug}${path}`;
 }
 
+// Callout ids are global UUIDs. A cross-chain feed remembers which chain each callout came from so
+// follow-up calls (like, repost, comments) reach the chain that actually holds it.
+const calloutChains = new Map<string, ChainSlug>();
+const CALLOUT_PATH = /^\/v1\/callouts\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i;
+
+export function rememberCalloutChain(id: string, slug: ChainSlug): void {
+  calloutChains.set(id.toLowerCase(), slug);
+}
+
+/** The chain a callout path belongs to when it came from a cross-chain feed, otherwise null. */
+export function chainForApiPath(path: string): ChainSlug | null {
+  const id = CALLOUT_PATH.exec(path)?.[1];
+  return id ? (calloutChains.get(id.toLowerCase()) ?? null) : null;
+}
+
 export function readBrowserChain(): ChainSlug {
   if (typeof document === 'undefined') return DEFAULT_CHAIN_SLUG;
   const match = document.cookie.split('; ').find(entry => entry.startsWith(`${CHAIN_COOKIE}=`));

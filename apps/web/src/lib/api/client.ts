@@ -1,6 +1,8 @@
+import type { ChainSlug } from '@fomeora/types';
 import type { ZodType } from 'zod';
 
-import { chainApiPath, readBrowserChain } from '@/lib/chain';
+
+import { chainApiPath, chainForApiPath, readBrowserChain } from '@/lib/chain';
 
 export class BrowserApiError extends Error {
   constructor(readonly status: number, readonly code: string) {
@@ -20,13 +22,13 @@ function telegramInitData(): string | null {
 export async function browserApiRequest<T>(
   path: string,
   schema: ZodType<T>,
-  options: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {},
+  options: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; chain?: ChainSlug } = {},
 ): Promise<T> {
   if (!path.startsWith('/v1/')) throw new BrowserApiError(400, 'INVALID_API_PATH');
   const method = options.method ?? 'GET';
   const mutation = method !== 'GET';
   const initData = mutation ? telegramInitData() : null;
-  const response = await fetch(`/api${chainApiPath(path, readBrowserChain())}`, {
+  const response = await fetch(`/api${chainApiPath(path, options.chain ?? chainForApiPath(path) ?? readBrowserChain())}`, {
     method,
     credentials: 'same-origin',
     headers: {

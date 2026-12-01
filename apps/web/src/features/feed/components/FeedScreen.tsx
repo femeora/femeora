@@ -10,10 +10,12 @@ import {
   ApiPredictionMarketListSchema,
   ApiPredictionCalloutListSchema,
   apiListSchema,
+  CHAINS,
+  type ChainSlug,
 } from '@fomeora/types';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useCallback, useId, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 
 import { ArrowRight } from '@/components/ui/icons';
 import { Tabs } from '@/components/ui/Tabs';
@@ -30,10 +32,19 @@ import { LaunchpadShareActivityPost } from '@/features/launch/components/Launchp
 import { PredictionCalloutPost } from '@/features/prediction/PredictionCalloutPost';
 import { PredictionMarketCreatedPost } from '@/features/prediction/PredictionMarketCreatedPost';
 import { useSession } from '@/features/session/store';
+import { useWallet } from '@/features/wallet/store';
 import { useApiResource } from '@/lib/api/useApiResource';
+import { rememberCalloutChain } from '@/lib/chain';
 
 import { useFeedRealtime } from '../hooks/useFeedRealtime';
-import { filterBySide, SIDE_FILTERS, type FeedTab, type SideFilter } from '../model/feed';
+import {
+  filterBySide,
+  mergeChainCallouts,
+  SIDE_FILTERS,
+  type FeedChainFilter,
+  type FeedTab,
+  type SideFilter,
+} from '../model/feed';
 
 import { FeedRail } from './FeedRail';
 import { NewCalloutsPill } from './NewCalloutsPill';
@@ -103,43 +114,143 @@ export function FeedScreen() {
   const sideId = useId();
   const user = useSession(state => state.user);
   const openSignIn = useSession(state => state.openSignIn);
+  const enabledChains = useWallet(state => state.enabledChains) as ChainSlug[];
+  const multiChain = enabledChains.length > 1;
+  const [chainFilter, setChainFilter] = useState<FeedChainFilter>('all');
+  const chainFilterId = useId();
+  const feedChains: ChainSlug[] = !multiChain
+    ? []
+    : chainFilter === 'all'
+      ? enabledChains
+      : enabledChains.includes(chainFilter)
+        ? [chainFilter]
+        : enabledChains;
+  // Launchpads, shares, burns and prediction markets exist on the home chain only. With several
+  // chains they are pinned to it and shown unless the feed is narrowed to another chain.
+  const homeChain: ChainSlug | undefined = multiChain ? 'robinhood' : undefined;
+  const showHomeOnly = !multiChain || feedChains.includes('robinhood');
   const path =
     tab === 'following' && !user
       ? null
       : `/v1/feed?tab=${tab}&limit=50&window=24h${launchpadFilter ? `&launchpad=${encodeURIComponent(launchpadFilter)}` : ''}`;
-  const { data, error, isLoading, mutate } = useApiResource(path, ApiFeedSchema);
+  const single = useApiResource(multiChain ? null : path, ApiFeedSchema);
+  const homeFeed = useApiResource(
+    feedChains.includes('robinhood') ? path : null,
+    ApiFeedSchema,
+    undefined,
+    'robinhood'
+  );
+  const plasmaFeed = useApiResource(
+    feedChains.includes('plasma') ? path : null,
+    ApiFeedSchema,
+    undefined,
+    'plasma'
+  );
+  const chainsKey = feedChains.join(',');
+  const homeData = homeFeed.data;
+  const plasmaData = plasmaFeed.data;
+  const data = useMemo(() => {
+    if (!multiChain) return single.data;
+    const loaded = [
+      { slug: 'robinhood' as const, feed: homeData },
+      { slug: 'plasma' as const, feed: plasmaData },
+    ].filter(part => chainsKey.split(',').includes(part.slug) && part.feed);
+    if (loaded.length === 0) return undefined;
+    for (const part of loaded) {
+      for (const callout of part.feed!.data) rememberCalloutChain(callout.id, part.slug);
+    }
+    return {
+      data: mergeChainCallouts(loaded.map(part => part.feed!.data)),
+      nextCursor: null,
+    };
+  }, [multiChain, single.data, homeData, plasmaData, chainsKey]);
+  const shown = [
+    ...(feedChains.includes('robinhood') ? [homeFeed] : []),
+    ...(feedChains.includes('plasma') ? [plasmaFeed] : []),
+  ];
+  const error = multiChain
+    ? shown.length > 0 && shown.every(resource => resource.error)
+      ? shown[0]!.error
+      : undefined
+    : single.error;
+  const isLoading = multiChain ? shown.some(resource => resource.isLoading) && !data : single.isLoading;
+  // `mutate` must stay referentially stable: it feeds `refresh`, which keys the realtime streams.
+  const feedMutators = [single.mutate, homeFeed.mutate, plasmaFeed.mutate];
+  const mutatorsRef = useRef({ multiChain, chainsKey, feedMutators });
+  mutatorsRef.current = { multiChain, chainsKey, feedMutators };
+  const mutate = useCallback(async () => {
+    const { multiChain: multi, chainsKey: keys, feedMutators: [one, home, plasma] } = mutatorsRef.current;
+    if (!multi) await one!();
+    else {
+      const chains = keys.split(',');
+      await Promise.all([
+        ...(chains.includes('robinhood') ? [home!()] : []),
+        ...(chains.includes('plasma') ? [plasma!()] : []),
+      ]);
+    }
+  }, []);
   const launches = useApiResource(
-    tab === 'callouts'
+    tab === 'callouts' && showHomeOnly
       ? `/v1/launches${launchpadFilter ? `?launchpad=${encodeURIComponent(launchpadFilter)}` : ''}`
       : null,
-    apiListSchema(ApiLaunchSchema)
+    apiListSchema(ApiLaunchSchema),
+    undefined,
+    homeChain
   );
   const mutateLaunches = launches.mutate;
-  const launchpads = useApiResource('/v1/launchpads', apiListSchema(ApiLaunchpadSchema));
+  const launchpads = useApiResource(
+    showHomeOnly ? '/v1/launchpads' : null,
+    apiListSchema(ApiLaunchpadSchema),
+    undefined,
+    homeChain
+  );
   const mutateLaunchpads = launchpads.mutate;
   const shareActivity = useApiResource(
-    tab === 'callouts' && side === 'all'
+    tab === 'callouts' && side === 'all' && showHomeOnly
       ? `/v1/launchpad-shares/activity?limit=20${launchpadFilter ? `&launchpad=${encodeURIComponent(launchpadFilter)}` : ''}`
       : null,
-    ApiLaunchpadShareActivitySchema
+    ApiLaunchpadShareActivitySchema,
+    undefined,
+    homeChain
   );
   const mutateShareActivity = shareActivity.mutate;
   const burnActivity = useApiResource(
-    tab === 'callouts' && side === 'all' && !launchpadFilter ? '/v1/fem/burn' : null,
-    ApiFemBurnSchema
+    tab === 'callouts' && side === 'all' && !launchpadFilter && showHomeOnly ? '/v1/fem/burn' : null,
+    ApiFemBurnSchema,
+    undefined,
+    homeChain
   );
   const mutateBurnActivity = burnActivity.mutate;
   const predictionMarkets = useApiResource(
-    tab === 'callouts' && side === 'all' && !launchpadFilter ? '/v1/markets' : null,
-    ApiPredictionMarketListSchema
+    tab === 'callouts' && side === 'all' && !launchpadFilter && showHomeOnly ? '/v1/markets' : null,
+    ApiPredictionMarketListSchema,
+    undefined,
+    homeChain
   );
   const mutatePredictionMarkets = predictionMarkets.mutate;
-  const predictionCallouts = useApiResource(tab === 'callouts' && side === 'all' && !launchpadFilter ? '/v1/prediction-callouts' : null, ApiPredictionCalloutListSchema);
+  const predictionCallouts = useApiResource(
+    tab === 'callouts' && side === 'all' && !launchpadFilter && showHomeOnly ? '/v1/prediction-callouts' : null,
+    ApiPredictionCalloutListSchema,
+    undefined,
+    homeChain
+  );
   const mutatePredictionCallouts = predictionCallouts.mutate;
-  const assets = useApiResource('/v1/pool-assets', ApiPoolAssetListSchema);
+  const assets = useApiResource('/v1/pool-assets', ApiPoolAssetListSchema, undefined, multiChain ? 'robinhood' : undefined);
+  const plasmaAssets = useApiResource(
+    multiChain && enabledChains.includes('plasma') ? '/v1/pool-assets' : null,
+    ApiPoolAssetListSchema,
+    undefined,
+    'plasma'
+  );
   const assetsByAddress = useMemo(
-    () => new Map((assets.data?.data ?? []).map(asset => [asset.address.toLowerCase(), asset])),
-    [assets.data]
+    () =>
+      new Map(
+        [...(assets.data?.data ?? []), ...(plasmaAssets.data?.data ?? [])].map(asset => [
+          asset.address.toLowerCase(),
+          asset,
+        ])
+      ),
+    [assets.data, plasmaAssets.data]
   );
   const refresh = useCallback(async () => {
     await Promise.all([
@@ -152,7 +263,7 @@ export function FeedScreen() {
       mutatePredictionCallouts(),
     ]);
   }, [mutate, mutateLaunches, mutateLaunchpads, mutateShareActivity, mutateBurnActivity, mutatePredictionMarkets, mutatePredictionCallouts]);
-  const { pendingCount, streamError, release } = useFeedRealtime(refresh);
+  const { pendingCount, streamError, release } = useFeedRealtime(refresh, feedChains);
   const visible = useMemo(
     () =>
       filterBySide(
@@ -272,6 +383,26 @@ export function FeedScreen() {
           listClassName="glass-raised sticky top-[var(--app-header-height)] z-10 items-center border-x-0 border-t-0 px-gutter"
           trailing={
             <>
+              {multiChain ? (
+                <>
+                  <label htmlFor={chainFilterId} className="sr-only">
+                    Filter by chain
+                  </label>
+                  <select
+                    id={chainFilterId}
+                    value={chainFilter}
+                    onChange={event => setChainFilter(event.target.value as FeedChainFilter)}
+                    className="glass-control t-label ml-auto min-h-9 min-w-0 shrink rounded-[2px] px-2 text-fg [&>option]:bg-panel"
+                  >
+                    <option value="all">All chains</option>
+                    {enabledChains.map(slug => (
+                      <option key={slug} value={slug}>
+                        {CHAINS[slug].name}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              ) : null}
               <label htmlFor={sideId} className="sr-only">
                 Filter by side
               </label>

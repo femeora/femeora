@@ -1,0 +1,7 @@
+{
+  "chainId": 9745,
+  "governanceSafe": "0x55a91E02f93c56D5ed6E5Af8c7128d4533D9F784",
+  "minimumDelaySeconds": 300,
+  "network": "mainnet",
+  "protocolTimelock": "0x24AfC2Fb25ac5DBC2c7C1c88791365890168A954"
+}
