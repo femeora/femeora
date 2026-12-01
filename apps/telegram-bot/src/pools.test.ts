@@ -67,3 +67,11 @@ test('screener client targets the chain-prefixed route for non-default chains', 
   await client({ preset: 'hot_fees' });
   assert.deepEqual(requested, ['/plasma/v1/pools/screener', '/v1/pools/screener']);
 });
+
+test('peg chip names the discounted asset and stays empty outside stable pools', async () => {
+  const { pegChip } = await import('./pools.js');
+  assert.equal(pegChip({ pegDeviationBps: null, discountedAsset: null }), '');
+  assert.equal(pegChip({}), '');
+  assert.equal(pegChip({ pegDeviationBps: 0, discountedAsset: 'USDe' }), ' · at peg');
+  assert.equal(pegChip({ pegDeviationBps: 12, discountedAsset: 'US<De' }), ' · peg 12 bps off · US&lt;De discounted');
+});

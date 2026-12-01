@@ -37,6 +37,14 @@ export interface ChainRuntime {
    * LP, swap and social surface only.
    */
   readonly fullSurface: boolean;
+  /** Launch contracts for a chain that is not the full-surface home chain (Plasma). */
+  readonly launch?: {
+    readonly launchpadFactory: Address;
+    readonly launchFactory: Address;
+    readonly identityVerifier: Address;
+    readonly graduator: Address;
+    readonly identitySignerPrivateKey: Hex;
+  };
 }
 
 export async function registerChainRoutes(
@@ -67,6 +75,11 @@ export async function registerChainRoutes(
     protocolDeployed: Boolean(tryGetFomeoraDeployment(chainId)),
   });
   await registerSwapRoutes(app, chainId, chainClient);
+  if (!runtime.fullSurface && runtime.launch) {
+    await registerLaunchRoutes(app, chainId, chainClient, runtime.launch);
+    // Launch pages read share data too; without a revenue vault factory they answer "not deployed".
+    await registerLaunchpadShareRoutes(app, chainId, chainClient, undefined);
+  }
   if (runtime.fullSurface) {
     await registerFemBurnRoutes(
       app,

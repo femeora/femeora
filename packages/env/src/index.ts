@@ -88,6 +88,11 @@ const apiSchema = commonSchema
     // Optional second chain served by the same API process under /plasma/v1/*.
     PLASMA_RPC_URL: optionalUrl,
     PLASMA_RPC_FALLBACK_URL: optionalUrl,
+    // Plasma launch stack; all four must be set together. The identity signer key is shared with the home chain.
+    PLASMA_LAUNCHPAD_FACTORY_ADDRESS: optionalAddress,
+    PLASMA_LAUNCH_FACTORY_ADDRESS: optionalAddress,
+    PLASMA_LAUNCH_IDENTITY_VERIFIER_ADDRESS: optionalAddress,
+    PLASMA_GRADUATOR_ADDRESS: optionalAddress,
     LAUNCHPAD_FACTORY_ADDRESS: optionalAddress,
     LAUNCH_FACTORY_ADDRESS: optionalAddress,
     LAUNCH_IDENTITY_VERIFIER_ADDRESS: optionalAddress,
@@ -115,6 +120,26 @@ const apiSchema = commonSchema
         code: z.ZodIssueCode.custom,
         path: ['X_CLIENT_SECRET'],
         message: 'X client ID and secret must be configured together',
+      });
+    }
+    const plasmaLaunchAddresses = [
+      value.PLASMA_LAUNCHPAD_FACTORY_ADDRESS,
+      value.PLASMA_LAUNCH_FACTORY_ADDRESS,
+      value.PLASMA_LAUNCH_IDENTITY_VERIFIER_ADDRESS,
+      value.PLASMA_GRADUATOR_ADDRESS,
+    ].filter(Boolean).length;
+    if (plasmaLaunchAddresses !== 0 && plasmaLaunchAddresses !== 4) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['PLASMA_LAUNCH_FACTORY_ADDRESS'],
+        message: 'all Plasma Launch contract addresses must be configured together',
+      });
+    }
+    if (plasmaLaunchAddresses === 4 && !value.LAUNCH_IDENTITY_SIGNER_PRIVATE_KEY) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['LAUNCH_IDENTITY_SIGNER_PRIVATE_KEY'],
+        message: 'Launch identity signer private key is required when Plasma Launch contracts are enabled',
       });
     }
     const launchAddresses = [

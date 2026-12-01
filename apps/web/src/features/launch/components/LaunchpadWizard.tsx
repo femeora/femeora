@@ -28,6 +28,9 @@ const parseAdmins = (value: string) =>
     .map(item => item.trim())
     .filter(Boolean);
 
+/** Launch quote assets the factories accept: USDG and WETH on Robinhood, USDT0 and WETH on Plasma. */
+const LAUNCH_QUOTE_SYMBOLS = ['USDG', 'USDT0', 'WETH'];
+
 export function LaunchpadWizard() {
   const router = useRouter();
   const wallet = useWallet();
@@ -36,7 +39,7 @@ export function LaunchpadWizard() {
   const quoteAssets = useMemo(
     () =>
       assets.data?.data.filter(
-        asset => asset.executable && ['USDG', 'WETH'].includes(asset.symbol.toUpperCase())
+        asset => asset.executable && LAUNCH_QUOTE_SYMBOLS.includes(asset.symbol.toUpperCase())
       ) ?? [],
     [assets.data]
   );

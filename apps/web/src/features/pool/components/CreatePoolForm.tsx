@@ -107,7 +107,8 @@ export function CreatePoolForm({ initialTokenA = '', initialTokenB = '' }: { ini
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,26rem)]">
-      <section className="glass rounded-[2px] p-5 sm:p-6">
+      {/* `glass` forms its own stacking context; without a z-index here the site footer (z-10) paints over the asset dropdown that overflows this section. */}
+      <section className="glass relative z-20 rounded-[2px] p-5 sm:p-6">
         <h2 className="text-xl font-medium">Pool configuration</h2>
         <p className="mt-2 text-sm text-muted">Choose two contracts available on the active network. Femeora verifies metadata, duplicates, and simulation before your wallet opens.</p>
         <div className="mt-6 grid gap-5 sm:grid-cols-2">

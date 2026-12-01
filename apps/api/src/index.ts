@@ -8,6 +8,7 @@ import { prisma } from '@fomeora/database';
 import { loadApiEnvironment } from '@fomeora/env';
 import { CHAINS, chainById, PLASMA_CHAIN_ID } from '@fomeora/types';
 import Fastify from 'fastify';
+import type { Address, Hex } from 'viem';
 
 import { registerChainRoutes } from './chain-routes.js';
 import { SESSION_COOKIE_NAME } from './core/auth/session.js';
@@ -190,6 +191,20 @@ export async function createServer(environment = loadApiEnvironment()) {
         ? { RPC_FALLBACK_URL: environment.PLASMA_RPC_FALLBACK_URL }
         : {}),
     });
+    const plasmaLaunch =
+      environment.PLASMA_LAUNCHPAD_FACTORY_ADDRESS &&
+      environment.PLASMA_LAUNCH_FACTORY_ADDRESS &&
+      environment.PLASMA_LAUNCH_IDENTITY_VERIFIER_ADDRESS &&
+      environment.PLASMA_GRADUATOR_ADDRESS &&
+      environment.LAUNCH_IDENTITY_SIGNER_PRIVATE_KEY
+        ? {
+            launchpadFactory: environment.PLASMA_LAUNCHPAD_FACTORY_ADDRESS as Address,
+            launchFactory: environment.PLASMA_LAUNCH_FACTORY_ADDRESS as Address,
+            identityVerifier: environment.PLASMA_LAUNCH_IDENTITY_VERIFIER_ADDRESS as Address,
+            graduator: environment.PLASMA_GRADUATOR_ADDRESS as Address,
+            identitySignerPrivateKey: environment.LAUNCH_IDENTITY_SIGNER_PRIVATE_KEY as Hex,
+          }
+        : undefined;
     await app.register(
       async scope => {
         await registerChainRoutes(
@@ -202,6 +217,7 @@ export async function createServer(environment = loadApiEnvironment()) {
             nativeCurrency: plasma.nativeCurrency,
             client: plasmaClient,
             fullSurface: false,
+            ...(plasmaLaunch ? { launch: plasmaLaunch } : {}),
           },
           outboxWakeup
         );

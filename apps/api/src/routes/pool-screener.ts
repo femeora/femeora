@@ -3,6 +3,8 @@ import { rawUnitsToDecimal } from '@fomeora/sdk';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
+import { pegDeviation, STABLE_BIN_STEP_MAX_BPS } from '../core/pools/peg.js';
+
 import { valuePool24h } from './pools.js';
 
 const DAY_MS = 86_400_000;
@@ -22,12 +24,21 @@ const screenerQuerySchema = z.object({
   volatilityMin: numberParam.optional(),
   binStep: z.coerce.number().int().nonnegative().optional(),
   binStepMax: z.coerce.number().int().nonnegative().optional(),
+  pegDeviationMin: z.coerce.number().int().nonnegative().optional(),
   age: z.enum(['24h', '7d', 'all']).default('all'),
   calloutsMin: z.coerce.number().int().nonnegative().optional(),
   preset: z
-    .enum(['hot_fees', 'most_called', 'fresh', 'just_graduated', 'tightest_peg', 'stable_fee_tvl'])
+    .enum([
+      'hot_fees',
+      'most_called',
+      'fresh',
+      'just_graduated',
+      'tightest_peg',
+      'stable_fee_tvl',
+      'depeg_buyer',
+    ])
     .optional(),
-  sort: z.enum(['feeTvl', 'tvl', 'volume', 'callouts', 'volatility', 'newest', 'tightness']).optional(),
+  sort: z.enum(['feeTvl', 'tvl', 'volume', 'callouts', 'volatility', 'newest', 'tightness', 'depeg']).optional(),
   limit: z.coerce.number().int().min(1).max(20).default(5),
   cursor: z.coerce.number().int().min(0).max(MAX_POOLS).default(0),
 });
@@ -48,11 +59,13 @@ interface ScreenerRow {
   binStep: number;
   ageHours: number | null;
   crowding: 'low' | 'medium' | 'high' | 'unavailable';
+  /** Distance from the 1.0 peg in bps and the discounted token symbol; null outside tight-bin pools. */
+  pegDeviationBps: number | null;
+  discountedAsset: string | null;
 }
 
 // Presets are applied before explicit filters so a caller can still tighten them.
 const PRESET_TVL_FLOOR = 1_000;
-const STABLE_BIN_STEP_MAX_BPS = 5;
 const PRESETS: Record<NonNullable<ScreenerQuery['preset']>, Partial<ScreenerQuery>> = {
   hot_fees: { sort: 'feeTvl', tvlMin: PRESET_TVL_FLOOR },
   most_called: { sort: 'callouts', calloutsMin: 1 },
@@ -60,6 +73,13 @@ const PRESETS: Record<NonNullable<ScreenerQuery['preset']>, Partial<ScreenerQuer
   just_graduated: { sort: 'newest', type: 'DAMM', age: '7d' },
   // Stable-pair views: tight-bin DLMM pools (bin step of 5 bp or less).
   tightest_peg: { sort: 'tightness', type: 'DLMM', binStepMax: STABLE_BIN_STEP_MAX_BPS },
+  // Stable pools whose price has moved at least 10 bps off the peg: one side trades at a discount.
+  depeg_buyer: {
+    sort: 'depeg',
+    type: 'DLMM',
+    binStepMax: STABLE_BIN_STEP_MAX_BPS,
+    pegDeviationMin: 10,
+  },
   stable_fee_tvl: {
     sort: 'feeTvl',
     type: 'DLMM',
@@ -165,6 +185,11 @@ async function loadRows(chainId: number): Promise<ScreenerRow[]> {
     // Historical fee / TVL over the last 24h. This is not an APY and is never labelled as one.
     const feeTvl24h = tvl !== null && tvl > 0 && fee !== null ? (fee / tvl).toFixed(8) : null;
     const createdAt = blockTime.get(pool.createdBlock.toString());
+    const peg = pegDeviation({
+      type: pool.type === 'DAMM' ? 'DAMM' : 'DLMM',
+      activeBin: pool.activeBin,
+      binStep: pool.binStep,
+    });
     const tokenX = token(pool.tokenX);
     const tokenY = token(pool.tokenY);
     return {
@@ -183,6 +208,8 @@ async function loadRows(chainId: number): Promise<ScreenerRow[]> {
       ageHours: createdAt ? Math.max(0, (now - createdAt.getTime()) / 3_600_000) : null,
       // Crowding (Brief v5 T6) is not indexed yet; report it honestly instead of guessing.
       crowding: 'unavailable',
+      pegDeviationBps: peg?.bps ?? null,
+      discountedAsset: peg ? (peg.discounted === 'X' ? tokenX.symbol : tokenY.symbol) : null,
     };
   });
   rowCache.set(chainId, { expiresAt: now + CACHE_TTL_MS, rows });
@@ -216,6 +243,8 @@ function applyQuery(rows: readonly ScreenerRow[], query: ScreenerQuery) {
     if (effective.volatilityMin !== undefined && row.volatilityBins24h < effective.volatilityMin) return false;
     if (effective.binStep !== undefined && row.binStep !== effective.binStep) return false;
     if (effective.binStepMax !== undefined && row.binStep > effective.binStepMax) return false;
+    if (effective.pegDeviationMin !== undefined
+      && (row.pegDeviationBps === null || row.pegDeviationBps < effective.pegDeviationMin)) return false;
     if (effective.calloutsMin !== undefined && row.callouts24h < effective.calloutsMin) return false;
     if (maxAge !== null && (row.ageHours === null || row.ageHours > maxAge)) return false;
     return true;
@@ -229,6 +258,7 @@ function applyQuery(rows: readonly ScreenerRow[], query: ScreenerQuery) {
       case 'volatility': return row.volatilityBins24h;
       case 'newest': return row.ageHours === null ? null : -row.ageHours;
       case 'tightness': return -row.binStep;
+      case 'depeg': return row.pegDeviationBps;
       default: return toNumber(row.feeTvl24h);
     }
   };

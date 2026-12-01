@@ -166,6 +166,9 @@ export const ApiPoolScreenerRowSchema = z.object({
   binStep: z.number().int().nonnegative(),
   ageHours: z.number().finite().nonnegative().nullable(),
   crowding: z.enum(['low', 'medium', 'high', 'unavailable']),
+  // Optional so responses from an API that predates the peg fields still parse.
+  pegDeviationBps: z.number().int().nonnegative().nullable().optional(),
+  discountedAsset: z.string().nullable().optional(),
 });
 export const ApiPoolScreenerSchema = z.object({
   data: z.array(ApiPoolScreenerRowSchema),

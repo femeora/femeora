@@ -7,10 +7,10 @@ operation="${2:-}"
 # deploy, safe, timelock, prepare-handover and verify-handover and reads PLASMA_RPC_URL from .env.mainnet.
 chain="${3:-}"
 if [[ "$network" != "testnet" && "$network" != "mainnet" ]]; then
-  echo "usage: ./script/run-network-script.sh <testnet|mainnet> <deploy|safe|timelock|prepare-handover|verify-handover|prepare-accounting|prepare-accounting-schedule|create-initial-pool|prepare-swap-migration|prepare-swap-migration-schedule|verify-swap-migration|prepare-tail-fee-migration|prepare-tail-fee-schedule|verify-tail-fee-migration|prepare-launchpad-shares|prepare-launchpad-shares-schedule|verify-launchpad-shares|deploy-fem-buyback|prepare-fem-buyback-schedule|verify-fem-buyback|deploy-prediction-markets|verify-prediction-markets>" >&2
+  echo "usage: ./script/run-network-script.sh <testnet|mainnet> <deploy|safe|timelock|prepare-handover|verify-handover|prepare-accounting|prepare-accounting-schedule|create-initial-pool|prepare-swap-migration|prepare-swap-migration-schedule|verify-swap-migration|prepare-tail-fee-migration|prepare-tail-fee-schedule|verify-tail-fee-migration|prepare-launchpad-shares|prepare-launchpad-shares-schedule|verify-launchpad-shares|deploy-fem-buyback|prepare-fem-buyback-schedule|verify-fem-buyback|deploy-prediction-markets|verify-prediction-markets|deploy-launch>" >&2
   exit 1
 fi
-if [[ "$operation" != "deploy" && "$operation" != "safe" && "$operation" != "timelock" && "$operation" != "prepare-handover" && "$operation" != "verify-handover" && "$operation" != "prepare-accounting" && "$operation" != "prepare-accounting-schedule" && "$operation" != "create-initial-pool" && "$operation" != "prepare-swap-migration" && "$operation" != "prepare-swap-migration-schedule" && "$operation" != "verify-swap-migration" && "$operation" != "prepare-tail-fee-migration" && "$operation" != "prepare-tail-fee-schedule" && "$operation" != "verify-tail-fee-migration" && "$operation" != "prepare-launchpad-shares" && "$operation" != "prepare-launchpad-shares-schedule" && "$operation" != "verify-launchpad-shares" && "$operation" != "deploy-fem-buyback" && "$operation" != "prepare-fem-buyback-schedule" && "$operation" != "verify-fem-buyback" && "$operation" != "deploy-prediction-markets" && "$operation" != "verify-prediction-markets" ]]; then
+if [[ "$operation" != "deploy" && "$operation" != "safe" && "$operation" != "timelock" && "$operation" != "prepare-handover" && "$operation" != "verify-handover" && "$operation" != "prepare-accounting" && "$operation" != "prepare-accounting-schedule" && "$operation" != "create-initial-pool" && "$operation" != "prepare-swap-migration" && "$operation" != "prepare-swap-migration-schedule" && "$operation" != "verify-swap-migration" && "$operation" != "prepare-tail-fee-migration" && "$operation" != "prepare-tail-fee-schedule" && "$operation" != "verify-tail-fee-migration" && "$operation" != "prepare-launchpad-shares" && "$operation" != "prepare-launchpad-shares-schedule" && "$operation" != "verify-launchpad-shares" && "$operation" != "deploy-fem-buyback" && "$operation" != "prepare-fem-buyback-schedule" && "$operation" != "verify-fem-buyback" && "$operation" != "deploy-prediction-markets" && "$operation" != "verify-prediction-markets" && "$operation" != "deploy-launch" ]]; then
   echo "unsupported deployment operation" >&2
   exit 1
 fi
@@ -36,14 +36,20 @@ if [[ -z "${RPC_URL:-}" ]]; then
 fi
 if [[ "$chain" == "plasma" ]]; then
   case "$operation" in
-    deploy|safe|timelock|prepare-handover|verify-handover) ;;
-    *) echo "plasma supports deploy, safe, timelock, prepare-handover and verify-handover only" >&2; exit 1 ;;
+    deploy|safe|timelock|prepare-handover|verify-handover|deploy-launch) ;;
+    *) echo "plasma supports deploy, safe, timelock, prepare-handover, verify-handover and deploy-launch only" >&2; exit 1 ;;
   esac
   [[ "$network" == "mainnet" ]] || { echo "plasma runs on mainnet only" >&2; exit 1; }
   [[ -n "${PLASMA_RPC_URL:-}" ]] || { echo "PLASMA_RPC_URL is required" >&2; exit 1; }
   RPC_URL="$PLASMA_RPC_URL"
   export CHAIN_ID=9745
   export DEPLOYMENT_MANIFEST_NAME=plasma-mainnet
+  if [[ "$operation" == "deploy-launch" ]]; then
+    # Launch quote assets on Plasma: USDT0 and Stargate WETH. More (for example FEM) are added later through governance.
+    export LAUNCH_QUOTE_TOKENS="${LAUNCH_QUOTE_TOKENS:-0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb,0x9895d81bb462a195b4922ed7de0e3acd007c32cb}"
+    # Public address of the identity signer; the same signer already used by the API on Robinhood.
+    export LAUNCH_IDENTITY_TRUSTED_SIGNER="${LAUNCH_IDENTITY_TRUSTED_SIGNER:-0xD7f66280fa5e6dDbD4969164B54B3667394cCff0}"
+  fi
   if [[ "$operation" == "timelock" ]]; then
     # The timelock's proposer is the Plasma Safe written by the `safe` step, never Robinhood's.
     safe_manifest="$contracts_root/deployments/plasma-mainnet-safe.json"
@@ -137,5 +143,9 @@ case "$operation" in
   verify-prediction-markets)
     [[ "$network" == "mainnet" ]] || { echo "prediction verification is mainnet-only" >&2; exit 1; }
     forge script script/VerifyPredictionMarketDeployment.s.sol:VerifyPredictionMarketDeployment
+    ;;
+  deploy-launch)
+    [[ "$chain" == "plasma" ]] || { echo "deploy-launch is for the plasma selector only" >&2; exit 1; }
+    forge script script/PrepareLaunchStackDeployment.s.sol:PrepareLaunchStackDeployment --sender "$DEPLOYER_ADDRESS" --broadcast
     ;;
 esac

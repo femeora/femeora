@@ -14,6 +14,8 @@ export interface ScreenerRow {
   binStep: number;
   ageHours: number | null;
   crowding: 'low' | 'medium' | 'high' | 'unavailable';
+  pegDeviationBps?: number | null;
+  discountedAsset?: string | null;
 }
 
 interface ScreenerResponse {
@@ -28,13 +30,14 @@ export const PRESETS = {
   just_graduated: 'Just graduated',
   tightest_peg: 'Tightest peg',
   stable_fee_tvl: 'Stable fee/TVL',
+  depeg_buyer: 'Depeg buyer',
 } as const;
 type PresetKey = keyof typeof PRESETS;
 
 /** Preset buttons per chain. Launchpad graduation exists only on Robinhood; stable views only on Plasma. */
 const CHAIN_PRESETS: Record<ChainSlug, readonly PresetKey[]> = {
   robinhood: ['hot_fees', 'most_called', 'fresh', 'just_graduated'],
-  plasma: ['hot_fees', 'most_called', 'tightest_peg', 'stable_fee_tvl'],
+  plasma: ['hot_fees', 'most_called', 'tightest_peg', 'stable_fee_tvl', 'depeg_buyer'],
 };
 const CHAIN_CODES: Record<string, ChainSlug> = { r: 'robinhood', p: 'plasma' };
 const CHAIN_TO_CODE: Record<ChainSlug, string> = { robinhood: 'r', plasma: 'p' };
@@ -48,6 +51,7 @@ const PRESET_CODES: Record<string, PresetKey> = {
   g: 'just_graduated',
   t: 'tightest_peg',
   s: 'stable_fee_tvl',
+  d: 'depeg_buyer',
 };
 const PRESET_TO_CODE = Object.fromEntries(Object.entries(PRESET_CODES).map(([code, key]) => [key, code])) as Record<PresetKey, string>;
 
@@ -76,6 +80,14 @@ function formatAge(hours: number | null) {
   return hours < 48 ? `${Math.max(1, Math.round(hours))}h` : `${Math.round(hours / 24)}d`;
 }
 
+/** Peg line for stable pools, for example `Peg 12 bps off · USDe discounted`; empty elsewhere. */
+export function pegChip(row: Pick<ScreenerRow, 'pegDeviationBps' | 'discountedAsset'>) {
+  if (row.pegDeviationBps === null || row.pegDeviationBps === undefined) return '';
+  if (row.pegDeviationBps === 0) return ' · at peg';
+  const asset = row.discountedAsset ? ` · ${escapeHtml(row.discountedAsset)} discounted` : '';
+  return ` · peg ${row.pegDeviationBps} bps off${asset}`;
+}
+
 function crowdingChip(value: ScreenerRow['crowding']) {
   return value === 'unavailable' ? '' : ` · crowding ${value}`;
 }
@@ -84,7 +96,7 @@ export function formatPoolRow(row: ScreenerRow, index: number) {
   return [
     `<b>${index}. ${escapeHtml(row.pair)}</b> <i>${row.type}</i>`,
     `TVL ${formatCompact(row.tvlQuote)} · Vol 24h ${formatCompact(row.volume24hQuote)}`,
-    `Fee/TVL 24h ${formatFeeTvl(row.feeTvl24h)} · Callouts ${row.callouts24h}${crowdingChip(row.crowding)}`,
+    `Fee/TVL 24h ${formatFeeTvl(row.feeTvl24h)} · Callouts ${row.callouts24h}${crowdingChip(row.crowding)}${pegChip(row)}`,
   ].join('\n');
 }
 
@@ -247,7 +259,7 @@ export function registerPoolCommands(
 
   // Callback data is `p:<chain><preset>:<cursor>`; the legacy `p:<preset>:<cursor>` form is still
   // accepted so buttons on older messages keep working (they target the default chain).
-  bot.callbackQuery(/^p:(?:([rp]))?([hmfgts]):(\d{1,3})$/, async context => {
+  bot.callbackQuery(/^p:(?:([rp]))?([hmfgtsd]):(\d{1,3})$/, async context => {
     const chain = allowedChain(context.match[1]);
     const preset = PRESET_CODES[context.match[2]!]!;
     if (!CHAIN_PRESETS[chain].includes(preset)) {
