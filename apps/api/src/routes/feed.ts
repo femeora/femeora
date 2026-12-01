@@ -51,7 +51,7 @@ export async function registerFeedRoutes(app: FastifyInstance, chainId: number) 
         take: 3,
       }),
       prisma.userStat.findMany({
-        where: { window: '24h', user: { banned: false } },
+        where: { chainId, window: '24h', user: { banned: false } },
         include: {
           user: { select: { handle: true, name: true, avatarUrl: true, xVerified: true } },
         },
@@ -76,7 +76,7 @@ export async function registerFeedRoutes(app: FastifyInstance, chainId: number) 
       topCallers24h.length > 0
         ? Promise.resolve([])
         : prisma.userStat.findMany({
-              where: { window: 'all', user: { banned: false } },
+              where: { chainId, window: 'all', user: { banned: false } },
               include: {
                 user: { select: { handle: true, name: true, avatarUrl: true, xVerified: true } },
               },
@@ -224,7 +224,7 @@ export async function registerFeedRoutes(app: FastifyInstance, chainId: number) 
 
     if (parsed.data.tab === 'best') {
       const stats = await prisma.userStat.findMany({
-        where: { window: parsed.data.window },
+        where: { chainId, window: parsed.data.window },
         orderBy: [{ score: 'desc' }, { userId: 'asc' }],
         take: 500,
         select: { userId: true, score: true },

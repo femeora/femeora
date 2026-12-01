@@ -100,8 +100,8 @@ try {
   const beforeBoundary = await rollupUserStats(environment.CHAIN_ID, new Date(now.getTime() + 59_000));
   const atBoundary = await rollupUserStats(environment.CHAIN_ID, new Date(now.getTime() + 60_000));
   const [statsA, statsB, storedA, storedB] = await Promise.all([
-    prisma.userStat.findUniqueOrThrow({ where: { userId_window: { userId: userA, window: '24h' } } }),
-    prisma.userStat.findUniqueOrThrow({ where: { userId_window: { userId: userB, window: '24h' } } }),
+    prisma.userStat.findUniqueOrThrow({ where: { userId_window_chainId: { userId: userA, window: '24h', chainId: environment.CHAIN_ID } } }),
+    prisma.userStat.findUniqueOrThrow({ where: { userId_window_chainId: { userId: userB, window: '24h', chainId: environment.CHAIN_ID } } }),
     prisma.callout.findUniqueOrThrow({ where: { id: calloutA.id } }),
     prisma.callout.findUniqueOrThrow({ where: { id: calloutB.id } }),
   ]);

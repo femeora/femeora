@@ -1251,6 +1251,8 @@ model LaunchpadViewDaily {
 model UserStat {
   userId      String   @map("user_id") @db.Uuid
   window      String   @db.VarChar(10) // '24h', '7d', '30d', 'all'
+  // Chain the statistics were computed from; defaults to Robinhood Chain for pre-existing rows.
+  chainId     Int      @default(4663) @map("chain_id")
   callouts    Int      @default(0)
   earnedQuote Decimal  @default(0) @map("earned_quote") @db.Decimal(36, 18)
   avgInRange  Decimal  @default(0) @map("avg_in_range") @db.Decimal(5, 2)
@@ -1262,6 +1264,6 @@ model UserStat {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@id([userId, window])
+  @@id([userId, window, chainId])
   @@map("user_stats")
 }

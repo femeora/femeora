@@ -94,7 +94,7 @@ export async function registerSocialRoutes(app: FastifyInstance, chainId: number
         xVerified: true,
         xFollowers: true,
         createdAt: true,
-        stats: { orderBy: { window: 'asc' } },
+        stats: { where: { chainId }, orderBy: { window: 'asc' } },
         _count: { select: { followers: true, following: true, callouts: true } },
         followers: session
           ? { where: { followerId: session.userId }, select: { followerId: true } }
@@ -276,7 +276,7 @@ export async function registerSocialRoutes(app: FastifyInstance, chainId: number
     const query = leaderboardQuerySchema.safeParse(request.query);
     if (!query.success) return reply.status(400).send({ error: 'INVALID_LEADERBOARD_QUERY' });
     const rows = await prisma.userStat.findMany({
-      where: { window: query.data.window, user: { banned: false } },
+      where: { chainId, window: query.data.window, user: { banned: false } },
       include: { user: { select: { handle: true, name: true, avatarUrl: true, xVerified: true } } },
       orderBy: leaderboardOrder(query.data.sort),
       take: 500,
