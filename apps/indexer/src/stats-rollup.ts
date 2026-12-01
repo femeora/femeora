@@ -1,5 +1,6 @@
 import { prisma, Prisma } from '@fomeora/database';
 import { classifyRangeSide, computeCalloutScore } from '@fomeora/sdk';
+import { ROBINHOOD_CHAIN_ID } from '@fomeora/types';
 
 import {
   calculateAlwaysInRangeClock,
@@ -118,6 +119,10 @@ export async function rollupUserStats(
   chainId: number,
   now = new Date()
 ): Promise<{ users: number; rows: number }> {
+  // `UserStat` has no chain column and this rollup replaces the whole table. Running it for a second
+  // chain would erase the first chain's leaderboard, so only the home chain may write it until the
+  // table becomes chain-aware.
+  if (chainId !== ROBINHOOD_CHAIN_ID) return { users: 0, rows: 0 };
   const health = await prisma.indexerHealth.findUnique({
     where: { chainId },
     select: { lastStatsRollupAt: true },
