@@ -23,11 +23,13 @@ function launch(label, env) {
 function shutdown(exitCode) {
   stopping = true;
   for (const child of children) child.kill('SIGTERM');
-  const timer = setTimeout(() => process.exit(exitCode), 10_000);
-  timer.unref();
-  Promise.all(children.map(child => new Promise(resolve => child.once('exit', resolve)))).then(() =>
-    process.exit(exitCode)
+  setTimeout(() => process.exit(exitCode), 10_000);
+  const exited = children.map(child =>
+    child.exitCode !== null || child.signalCode !== null
+      ? Promise.resolve()
+      : new Promise(resolve => child.once('exit', resolve))
   );
+  void Promise.all(exited).then(() => process.exit(exitCode));
 }
 
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => shutdown(0));
